@@ -41,7 +41,7 @@ export const INJECT_CSS = `
 @media (prefers-color-scheme: dark) {
   .fp-scope {
     --fp-surface: #2d2d2d;
-    --fp-sunken: #252525;
+    --fp-sunken: #292a2d;
     --fp-fill: #35363a;
     --fp-fill-hover: #3c4043;
     --fp-line: #5f6368;
@@ -79,9 +79,21 @@ export const INJECT_CSS = `
   outline: 2px solid var(--fp-primary);
   outline-offset: 1px;
 }
-.fp-scope button:disabled {
+/* The blanket ink-3 used to hit the primary button too: while a fill was
+   running, its white label turned grey on blue (1.51:1) — that reads as broken,
+   not busy. A button that is busy for two seconds keeps its colour and says so
+   in its label; dimming it only makes the one thing the user is reading of all
+   illegible (opacity is invisible to a contrast measurement, which is the other
+   reason not to lean on it). */
+.fp-scope button:disabled:not(.fp-btn-primary):not(.fp-chip) {
   color: var(--fp-ink-3);
+}
+.fp-scope .fp-btn-primary:disabled,
+.fp-scope .fp-chip:disabled {
   cursor: default;
+}
+.fp-scope .fp-chip:disabled {
+  opacity: .7;
 }
 
 .fp-scope .fp-toolbar {
@@ -185,7 +197,9 @@ export const INJECT_CSS = `
 }
 .fp-scope .fp-stat {display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .fp-scope .fp-muted {color: var(--fp-ink-2); }
-.fp-scope .fp-faint {color: var(--fp-ink-3); }
+/* ink-3 on the dark surface measured 4.33:1 at 12px; the faintest text this
+   UI uses is still body copy, so it gets the secondary tier. */
+.fp-scope .fp-faint {color: var(--fp-ink-2); }
 
 .fp-scope .fp-toast {
   position: absolute;
@@ -253,6 +267,12 @@ export const INJECT_CSS = `
 .fp-scope .fp-mini-star {color: var(--fp-warning); }
 .fp-scope .fp-link-btn {color: var(--fp-link); font-size: 12px; font-weight: 500; }
 .fp-scope .fp-link-btn:hover {text-decoration: underline; }
+// Direction-bearing glyphs flip with the container. Text arrows cannot do this
+// (they are not Bidi_Mirrored); an SVG can. The toolbar/picker sets dir on our
+// own host element (see applyElementDirection), so the RTL signal arrives either
+// through :host or as a plain inherited attribute.
+.fp-scope .fp-arrow {vertical-align: -2px; }
+:host([dir="rtl"]) .fp-scope .fp-arrow, [dir="rtl"] .fp-scope .fp-arrow {transform: scaleX(-1); }
 `;
 
 /** Append the shared stylesheet to a shadow root (idempotent per root). */

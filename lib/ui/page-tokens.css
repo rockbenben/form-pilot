@@ -86,3 +86,60 @@
   --color-danger-bg: var(--fp-danger-bg);
   --color-danger-line: var(--fp-danger-line);
 }
+
+/*
+ * The two control classes every page surface shares.
+ *
+ * They exist because the same input box was written out three different ways
+ * (sunken / fill / a third in SavedPages) and the focus ring only existed in
+ * the popup: a real Tab walk through the dashboard found `outline: none` on all
+ * 21 inputs and the browser's 1px default on every button. One definition here
+ * is what keeps the next section from inventing a fourth variant.
+ *
+ * Focus is an outline rather than the border swap DESIGN.md used to name: a
+ * 2px border change reflows the field's inner text by a pixel mid-typing.
+ */
+.fp-input {
+  width: 100%;
+  background: var(--fp-fill);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 14px;
+  color: var(--fp-ink);
+  transition: background-color .12s ease;
+}
+.fp-input::placeholder { color: var(--fp-ink2); opacity: 1; }
+.fp-input:hover { background: var(--fp-fill-hover); }
+.fp-input:focus-visible {
+  outline: 2px solid var(--fp-primary);
+  outline-offset: 1px;
+}
+/* A native date/month control never matches :focus-visible: the browser keeps
+   the focus on one of its inner segments, so the outer element only reports
+   :focus-within. Without this rule the calendar fields are the two inputs on
+   the page with no ring at all — measured as station 35 of the Tab walk. */
+.fp-input[type="date"]:focus-within,
+.fp-input[type="month"]:focus-within {
+  outline: 2px solid var(--fp-primary);
+  outline-offset: 1px;
+}
+.fp-focus:focus-visible {
+  outline: 2px solid var(--fp-primary);
+  outline-offset: 2px;
+}
+
+/* Small section label in Chrome's idiom. `lang` is what makes the letter-spacing
+   conditional: it only means something to a Latin alphabet. In CJK it punches
+   holes between characters; in Arabic it pulls the cursive joining apart (each
+   letter falls back to its isolated form), and in Devanagari and Thai it breaks
+   the conjuncts and stacked vowel marks. */
+.fp-caps {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--fp-ink2);
+}
+:lang(zh) .fp-caps, :lang(ja) .fp-caps, :lang(ko) .fp-caps,
+:lang(ar) .fp-caps, :lang(hi) .fp-caps, :lang(th) .fp-caps { letter-spacing: normal; }

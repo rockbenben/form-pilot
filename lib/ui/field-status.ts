@@ -17,3 +17,20 @@ export const STATUS_COLORS: Record<FillStatus, string> = {
   empty: 'var(--fp-empty)',
   unrecognized: 'var(--fp-unrecognized)',
 };
+
+/**
+ * The same four values as literals, for the one place a CSS variable cannot
+ * reach: the ring painted onto a field of *someone else's* page, which has no
+ * access to our token files.
+ *
+ * These must equal `--fp-filled/uncertain/empty/unrecognized` in both token
+ * files — `tests/lib/ui/status-palette.test.ts` asserts it, because the last
+ * time they drifted the page said neon green while the bubble said Google
+ * green about the same field.
+ */
+export const STATUS_HEX: Record<FillStatus, string> = {
+  filled: '#188038',
+  uncertain: '#b06000',
+  empty: '#1a73e8',
+  unrecognized: '#d93025',
+};
