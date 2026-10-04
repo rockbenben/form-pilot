@@ -7,7 +7,8 @@ import { countFields } from '@/lib/storage/resume-utils';
 import { getSettings, updateSettings } from '@/lib/storage/settings-store';
 import { resolveSiteOverride, resolveSiteOverrideKey, safeHostname } from '@/lib/capture/domain-match';
 import { STATUS_COLORS } from '@/lib/ui/field-status';
-import { STATUS_ICON, BoltIcon } from '@/lib/ui/icons';
+import { outcomeFrom, type Outcome } from '@/lib/ui/message-outcome';
+import { STATUS_ICON, BoltIcon, EditIcon, SettingsIcon } from '@/lib/ui/icons';
 import type { FillStatus } from '@/lib/engine/adapters/types';
 
 function openDashboard(hash?: string) {
@@ -31,14 +32,17 @@ interface FillSummary {
 type SaveType = 'draft' | 'writeback' | 'memory';
 
 /**
- * Short labels, no icons.
+ * Three save actions, in the short register the 3-up row fits.
  *
- * These buttons used to reuse `capture.menu.*`, written for the toolbar's
- * full-width dropdown. Each of those strings already begins with an emoji, and
- * the grid added a second one, so every button showed two — then `truncate`
- * cut the text at three columns of ~90px and two of the three buttons read
- * identically as「保存...」. Three distinct leading characters and no icon
- * fit the column without truncating at all.
+ * The row is 288px wide, so a full menu label wraps to two lines in 16 of the
+ * 18 languages (measured: only zh / zh_TW / ko stay on one). Two lengths are
+ * therefore legitimate — what was not legitimate is that the short set used
+ * *different verbs* (「暂存草稿 / 写入资料」 against the menu's 「保存草稿 /
+ * 保存到资料」), so the same action had two names rather than two lengths.
+ *
+ * The rule the dictionary values now follow: `popup.save.*` is a prefix of
+ * `capture.menu.*` in every locale. Worth keeping if these strings are ever
+ * reworded.
  */
 const SAVE_ACTIONS: Array<{ type: SaveType; labelKey: string }> = [
   { type: 'draft', labelKey: 'popup.save.draft' },
@@ -97,16 +101,45 @@ function StatusBar({ segments, t }: { segments: Segment[]; t: (k: string) => str
   );
 }
 
+/**
+ * One row, one colour language, wherever an action just reported something.
+ *
+ * A save used to print in quiet grey under the button row while a fill printed
+ * in red under its own button — two weights for the same kind of news. The
+ * retry sits inside the row because the toolbar's toast has had one all along
+ * (`components/toolbar/mount.tsx`), and the popup acting on the same page
+ * should not offer less.
+ */
+function OutcomeRow({ outcome, t }: { outcome: Outcome; t: (k: string) => string }) {
+  const danger = outcome.kind === 'error';
+  return (
+    <div className="mt-2" role={danger ? 'alert' : 'status'}>
+      <p className={`text-xs leading-snug ${danger ? 'text-danger' : 'text-ink2'}`}>{outcome.text}</p>
+      {danger && outcome.retry && (
+        <button
+          onClick={outcome.retry}
+          className="fp-focus -ms-2 mt-1 px-2 py-1 rounded-full text-xs font-medium text-link leading-snug hover:bg-tint transition-colors"
+        >
+          {t('dialog.retry')}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const i18n = useI18nProvider();
   const { t } = i18n;
   const [activeResume, setActiveResume] = useState<Resume | null>(null);
   const [filling, setFilling] = useState(false);
   const [fillResult, setFillResult] = useState<FillSummary | null>(null);
-  const [fillError, setFillError] = useState(false);
+  const [fillOutcome, setFillOutcome] = useState<Outcome | null>(null);
   const [saving, setSaving] = useState<SaveType | null>(null);
-  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [saveOutcome, setSaveOutcome] = useState<Outcome | null>(null);
   const [disabledDomain, setDisabledDomain] = useState<string | null>(null);
+  const [siteHost, setSiteHost] = useState<string | null>(null);
+  /** The gate looked at this page and did not recognise an application form. */
+  const [quietPage, setQuietPage] = useState(false);
 
   useEffect(() => {
     async function init() {
@@ -116,6 +149,16 @@ export default function App() {
 
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       const host = safeHostname(tab?.url ?? '');
+      setSiteHost(host || null);
+      if (tab?.id != null) {
+        // The gate evaluated that page, not this panel. Asking which clause
+        // answered keeps one precedence instead of a second copy over here —
+        // and it is the only way this screen can say why nothing appeared.
+        const vis = await chrome.tabs
+          .sendMessage(tab.id, { type: 'GET_VISIBILITY' })
+          .catch(() => null);
+        if (vis?.ok && vis.data?.reason === 'few-fields') setQuietPage(true);
+      }
       if (host) {
         const s = await getSettings();
         if (resolveSiteOverride(host, s.siteOverrides) === 'never') setDisabledDomain(host);
@@ -141,7 +184,7 @@ export default function App() {
   async function handleFill() {
     setFilling(true);
     setFillResult(null);
-    setFillError(false);
+    setFillOutcome(null);
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (tab?.id == null) throw new Error('no tab');
@@ -151,8 +194,11 @@ export default function App() {
       const res = await chrome.tabs.sendMessage(tab.id, { type: 'TRIGGER_FILL' });
       if (!res?.ok || !res.data) throw new Error('no result');
       setFillResult(res.data as FillSummary);
+      setFillOutcome(null);
     } catch {
-      setFillError(true);
+      // Nothing answered, which is the one case the reload advice describes:
+      // the tab predates the install, so there is no receiver to talk to.
+      setFillOutcome({ text: t('popup.fill.error'), kind: 'error', retry: handleFill });
     } finally {
       setFilling(false);
     }
@@ -160,14 +206,17 @@ export default function App() {
 
   async function handleSave(type: SaveType) {
     setSaving(type);
-    setSaveMsg(null);
+    setSaveOutcome(null);
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (tab?.id == null) throw new Error('no tab');
       const res = await chrome.tabs.sendMessage(tab.id, { type: 'TRIGGER_SAVE', save: type });
-      setSaveMsg(res?.ok && res.msg ? String(res.msg) : t('popup.fill.error'));
+      // The actor's own sentence wins even when it is reporting a failure —
+      // `Storage full` and `Pick a profile first` both arrive on `msg`.
+      const outcome = outcomeFrom(res, t, 'popup.save.error');
+      setSaveOutcome(outcome && outcome.kind === 'error' ? { ...outcome, retry: () => handleSave(type) } : outcome);
     } catch {
-      setSaveMsg(t('popup.fill.error'));
+      setSaveOutcome({ text: t('popup.fill.error'), kind: 'error', retry: () => handleSave(type) });
     } finally {
       setSaving(null);
     }
@@ -197,11 +246,19 @@ export default function App() {
   return (
     <I18nContext.Provider value={i18n}>
     <div className="w-80 bg-canvas text-ink flex flex-col">
-      {/* Header: brand + tagline */}
+      {/* Header: brand, then the site these buttons act on.
+          The other slot carried a slogan that seven languages each rewrote
+          differently and five truncated; it told you nothing about the page. */}
       <div className="px-4 py-3 border-b border-line flex items-baseline gap-2">
-        <span className="inline-flex items-center gap-1.5 text-base font-bold text-link"><BoltIcon size={16} />{t('app.name')}</span>
-        <span className="text-xs text-ink2 truncate">{t('popup.tagline')}</span>
+        <span className="inline-flex items-center gap-1.5 text-base font-bold text-link shrink-0"><BoltIcon size={16} />{t('app.name')}</span>
+        {siteHost ? <span className="text-xs text-ink2 truncate" title={siteHost}>{siteHost}</span> : null}
       </div>
+
+      {/* The one outcome that used to have no explanation on this screen: the
+          page was read, judged not an application form, and nothing said so. */}
+      {quietPage && (
+        <div className="mx-4 mt-3 text-xs text-ink2 leading-snug">{t('popup.state.fewFields')}</div>
+      )}
 
       {disabledDomain && (
         <div className="mx-4 mt-3 px-3 py-2 bg-warn-bg border border-warn-line rounded-lg text-xs text-warning flex items-center justify-between gap-2">
@@ -216,13 +273,13 @@ export default function App() {
       <div className="px-4 py-3 border-b border-line">
         {activeResume ? (
           <>
-            <div className="flex items-baseline justify-between gap-2 mb-2">
-              <span className="text-sm font-medium text-ink truncate">
-                {activeResume.meta.name || t('resume.default')}
-              </span>
-              <span className="text-[11px] text-ink2 shrink-0">
-                {showingResult ? t('popup.result.title') : t('popup.currentResume')}
-              </span>
+            {/* The reading's name goes above the bar it names. Sitting on the
+                profile's baseline it read as a second label for the profile. */}
+            <div className="text-[11px] text-ink2 mb-1">
+              {showingResult ? t('popup.result.title') : t('popup.currentResume')}
+            </div>
+            <div className="text-sm font-medium text-ink truncate mb-2">
+              {activeResume.meta.name || t('resume.default')}
             </div>
             <StatusBar segments={showingResult ? resultSegments : profileSegments} t={t} />
           </>
@@ -233,18 +290,17 @@ export default function App() {
 
       {/* Primary action */}
       <div className="px-4 pt-3">
+        {/* With no profile there is nothing to fill, and a greyed-out main
+            button says that less usefully than a button that does the next
+            thing: create one. */}
         <button
-          onClick={handleFill}
-          disabled={filling || !activeResume}
-          className={`w-full py-2.5 px-3 rounded-full text-sm font-semibold transition-colors
-            focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary
-            ${activeResume
-              ? 'bg-primary hover:bg-primary-hover text-on-primary'
-              : 'bg-fill text-ink2 cursor-not-allowed'
-            }
+          onClick={activeResume ? handleFill : () => openDashboard('basic')}
+          disabled={filling}
+          className={`fp-focus w-full py-2.5 px-3 rounded-full text-sm font-semibold transition-colors
+            bg-primary hover:bg-primary-hover text-on-primary
             ${filling ? 'opacity-60 cursor-wait' : ''}`}
         >
-          {filling ? t('popup.filling') : t('popup.fill')}
+          {filling ? t('popup.filling') : activeResume ? t('popup.fill') : t('resume.new')}
         </button>
         {/* A fill that matched nothing renders three zeros and an empty bar,
             which states the outcome but not what it means. Say it. */}
@@ -252,13 +308,14 @@ export default function App() {
           <p className="mt-2 text-xs text-ink2 leading-snug">{t('popup.fill.none')}</p>
         )}
         {showingResult && fillResult.empty > 0 && (
-          <p className="mt-2 text-xs text-link leading-snug">
+          <button
+            onClick={() => openDashboard('basic')}
+            className="fp-focus mt-2 -ms-2 px-2 py-1 rounded-full text-xs text-link leading-snug hover:bg-tint transition-colors text-start"
+          >
             {t('popup.fill.empty', { n: fillResult.empty })}
-          </p>
+          </button>
         )}
-        {fillError && (
-          <p className="mt-2 text-xs text-danger leading-snug">{t('popup.fill.error')}</p>
-        )}
+        {fillOutcome && <OutcomeRow outcome={fillOutcome} t={t} />}
       </div>
 
       {/* Save actions — same three the toolbar's save menu offers, reachable
@@ -281,7 +338,7 @@ export default function App() {
             </button>
           ))}
         </div>
-        {saveMsg && <p className="mt-1.5 text-xs text-ink2">{saveMsg}</p>}
+        {saveOutcome && <OutcomeRow outcome={saveOutcome} t={t} />}
       </div>
 
       {/* Navigation, not actions — these leave the popup and open a tab, so
@@ -291,17 +348,15 @@ export default function App() {
       <div className="mt-4 px-4 py-2.5 border-t border-line flex gap-1.5">
         <button
           onClick={() => openDashboard()}
-          className="flex-1 py-1.5 px-3 rounded-lg text-xs text-ink2 hover:text-ink hover:bg-fill
-            transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="fp-focus flex-1 py-1.5 px-3 rounded-lg text-xs text-ink hover:bg-fill transition-colors inline-flex items-center justify-center gap-1.5"
         >
-          {t('popup.edit')}
+          <EditIcon size={14} />{t('popup.edit')}
         </button>
         <button
           onClick={() => openDashboard('settings')}
-          className="flex-1 py-1.5 px-3 rounded-lg text-xs text-ink2 hover:text-ink hover:bg-fill
-            transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="fp-focus flex-1 py-1.5 px-3 rounded-lg text-xs text-ink hover:bg-fill transition-colors inline-flex items-center justify-center gap-1.5"
         >
-          {t('nav.settings')}
+          <SettingsIcon size={14} />{t('nav.settings')}
         </button>
       </div>
 
