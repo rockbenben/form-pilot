@@ -66,6 +66,18 @@ export const ArrowForwardIcon = (p: IconProps) => (
 export const UndoIcon = (p: IconProps) => (
   <Icon {...p}><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z" /></Icon>
 );
+// 「记住本页表单」 was drawn with a checkmark, which reads as "already done";
+// 「保存到资料」 used the undo arrow, which reads as "take back". Bookmark and
+// upload-into-box are the shapes Chrome gives those meanings.
+export const BookmarkIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z" /></Icon>
+);
+export const UploadIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z" /></Icon>
+);
+export const PlusIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" /></Icon>
+);
 export const SettingsIcon = (p: IconProps) => (
   <Icon {...p}><path d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.67 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.23.4.32.61.22l2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54a7.03 7.03 0 0 0 1.62-.94l2.39.96c.22.1.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z" /></Icon>
 );
