@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { BoltIcon, SaveIcon, CloseIcon, CheckIcon, WarnIcon } from '@/lib/ui/icons';
+import { BoltIcon, SaveIcon, CloseIcon } from '@/lib/ui/icons';
 
 interface FloatingToolbarProps {
   /** Called when user drags toolbar to a new position (delta from initial). */
@@ -64,9 +64,7 @@ export default function FloatingToolbar({
     };
   }, [dragging, onPositionChange]);
 
-  const allFilled =
-    fillResult !== null && fillResult.total > 0 && fillResult.filled === fillResult.total;
-  const ProgressIcon = allFilled ? CheckIcon : WarnIcon;
+  const ratio = fillResult && fillResult.total > 0 ? fillResult.filled / fillResult.total : 0;
 
   return (
     <div
@@ -82,11 +80,23 @@ export default function FloatingToolbar({
           if (!filling) onFill();
         }}
         disabled={filling}
+        aria-busy={filling}
         title={t('toolbar.fill')}
       >
         <BoltIcon size={15} />
-        <span>{filling ? '…' : t('toolbar.fill')}</span>
+        {/* Both readings occupy the same grid cell, so the button is as wide as
+            the wider of the two and swapping them mid-fill never moves the
+            toolbar. The label used to become a bare 「…」 that no dictionary
+            contained. */}
+        <span style={{ display: 'grid', textAlign: 'start' }}>
+          <span style={{ gridArea: '1 / 1', visibility: filling ? 'hidden' : 'visible' }}>{t('toolbar.fill')}</span>
+          <span style={{ gridArea: '1 / 1', visibility: filling ? 'visible' : 'hidden' }}>{t('popup.filling')}</span>
+        </span>
       </button>
+
+      {/* The tally is a reading, not a verdict: it used to wear a warning
+          triangle whenever anything was missing, so a normal 8/11 read as an
+          error. The bar is the same green/amber/blue language as the popup's. */}
       <button
         className="fp-chip fp-chip-clickable"
         onClick={(e) => {
@@ -94,21 +104,31 @@ export default function FloatingToolbar({
           if (fillResult) onToggleResult();
         }}
         disabled={!fillResult}
-        title={fillResult ? t('toolbar.result') : t('toolbar.progress')}
-        style={fillResult ? { color: allFilled ? 'var(--fp-filled)' : 'var(--fp-ink)' } : undefined}
+        title={fillResult ? t('toolbar.result') : t('popup.filling')}
       >
         {fillResult ? (
           <>
-            <ProgressIcon size={14} />
+            <span
+              aria-hidden
+              style={{
+                display: 'inline-flex', width: 22, height: 8, borderRadius: 999,
+                background: 'var(--fp-empty)', overflow: 'hidden', flex: 'none',
+              }}
+            >
+              <span style={{ display: 'block', width: `${Math.round(ratio * 100)}%`, background: 'var(--fp-filled)' }} />
+            </span>
             {fillResult.filled}/{fillResult.total}
           </>
         ) : (
-          '—'
+          <span aria-hidden style={{ opacity: .5 }}>—</span>
         )}
       </button>
+
       <button
         className="fp-icon-btn"
         style={saveMenuOpen ? { background: 'var(--fp-fill)', color: 'var(--fp-ink)' } : undefined}
+        aria-haspopup="menu"
+        aria-expanded={saveMenuOpen}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();
@@ -121,6 +141,8 @@ export default function FloatingToolbar({
       <button
         className="fp-icon-btn"
         style={closeMenuOpen ? { background: 'var(--fp-fill)', color: 'var(--fp-ink)' } : undefined}
+        aria-haspopup="menu"
+        aria-expanded={closeMenuOpen}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();

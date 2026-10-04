@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { CloseIcon, BlockIcon } from '@/lib/ui/icons';
+import { useMenuKeys } from '@/lib/ui/menu-keys';
 
 export interface CloseMenuProps {
   t: (key: string) => string;
@@ -25,18 +26,37 @@ export default function CloseMenu({ t, onHidePage, onNeverSite, onClose }: Close
     return () => document.removeEventListener('mousedown', onDown);
   }, [onClose]);
 
+  useMenuKeys(ref, onClose);
+
   return (
     <div
       ref={ref}
       className="fp-menu"
       style={{ bottom: '100%', insetInlineEnd: 0, marginBottom: 6 }}
       onMouseDown={(e) => e.stopPropagation()}
+      role="menu"
     >
-      <button className="fp-menu-item" onClick={(e) => { e.stopPropagation(); onHidePage(); }}>
+      {/* The hide is per page-load: teardownToolbar() drops the observers and
+          bumps the mount token, so nothing re-mounts it until a reload or the
+          summon shortcut. The menu has to say so, because nothing else does. */}
+      <button
+        role="menuitem"
+        className="fp-menu-item"
+        title={t('toolbar.hidden')}
+        onClick={(e) => { e.stopPropagation(); onHidePage(); }}
+      >
         <CloseIcon size={15} />
         {t('toolbar.close.thisPage')}
       </button>
-      <button className="fp-menu-item" onClick={(e) => { e.stopPropagation(); onNeverSite(); }}>
+      {/* The permanent one needs the scope sentence even more than the temporary
+          one: it is the only item here that cannot be undone by reloading, and
+          where to undo it is not on this screen. */}
+      <button
+        role="menuitem"
+        className="fp-menu-item"
+        title={t('toolbar.close.thisSite.hint')}
+        onClick={(e) => { e.stopPropagation(); onNeverSite(); }}
+      >
         <BlockIcon size={15} />
         {t('toolbar.close.thisSite')}
       </button>

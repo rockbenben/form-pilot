@@ -1,7 +1,8 @@
 // components/capture/CandidatePicker.tsx
 import React, { useState, useEffect, useRef } from 'react';
 import type { FieldCandidate } from '@/lib/storage/form-store';
-import { ChevronDownIcon, StarIcon, TrashIcon } from '@/lib/ui/icons';
+import { ChevronDownIcon, StarIcon, TrashIcon, ArrowForwardIcon } from '@/lib/ui/icons';
+import { useMenuKeys } from '@/lib/ui/menu-keys';
 
 function lastSeenDomain(url: string): string {
   if (!url || url === '(manual)') return url || '—';
@@ -33,22 +34,21 @@ export function CandidatePicker({
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
     const onMouseDown = (e: MouseEvent) => {
       const path = e.composedPath();
       if (rootRef.current && !path.includes(rootRef.current)) {
         setOpen(false);
       }
     };
-    window.addEventListener('keydown', onKey);
     window.addEventListener('mousedown', onMouseDown, true);
     return () => {
-      window.removeEventListener('keydown', onKey);
       window.removeEventListener('mousedown', onMouseDown, true);
     };
   }, [open]);
+
+  // Escape alone was half of it: the list could be opened by keyboard but not
+  // walked through it.
+  useMenuKeys(rootRef, () => setOpen(false));
 
   return (
     <div ref={rootRef} className="fp-scope" style={{ position: 'relative', display: 'inline-block' }}>
@@ -65,6 +65,8 @@ export function CandidatePicker({
       {open && (
         <div
           className="fp-picker-panel"
+          role="menu"
+          aria-label={t('candidate.picker.switch')}
           onClick={(e) => e.stopPropagation()}
           style={{ top: 26, insetInlineStart: 0 }}
         >
@@ -75,6 +77,7 @@ export function CandidatePicker({
               <div key={c.id} className="fp-picker-row">
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => { setOpen(false); onSelect(c.id); }}
                   className="fp-picker-main"
                 >
@@ -111,7 +114,8 @@ export function CandidatePicker({
           <div className="fp-menu-sep" role="presentation" style={{ margin: '6px 0 0' }} />
           <div style={{ padding: '5px 12px' }}>
             <button type="button" onClick={onManageAll} className="fp-link-btn" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
-              {t('candidate.picker.manage')}
+              {t('candidate.picker.manage')}{' '}
+              <ArrowForwardIcon size={12} className="fp-arrow" />
             </button>
           </div>
         </div>

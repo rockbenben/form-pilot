@@ -41,7 +41,9 @@ function ToolbarApp({
   const [showResult, setShowResult] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [closeOpen, setCloseOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    msg: string; variant: 'success' | 'error'; retry?: () => void;
+  } | null>(null);
 
   const handlePositionChange = useCallback(
     (delta: { x: number; y: number }) => {
@@ -71,8 +73,14 @@ function ToolbarApp({
 
   async function runSave(cb: () => Promise<{ ok: boolean; msg: string }>) {
     setMenuOpen(false);
-    const { msg } = await cb();
-    setToast(msg);
+    const { ok, msg } = await cb();
+    // The four toast variants already existed; every caller passed only the
+    // message, so 「存储空间不足」 arrived in the same blue as a success.
+    setToast({
+      msg,
+      variant: ok ? 'success' : 'error',
+      retry: ok ? undefined : () => runSave(cb),
+    });
   }
 
   // Denominator is the resume fields FormPilot recognized on this page, NOT
@@ -97,9 +105,22 @@ function ToolbarApp({
   return (
     <div className="fp-scope" style={wrapperStyle}>
       {showResult && fillResult && (
-        <ResultBubble result={fillResult} onClose={() => setShowResult(false)} t={t} />
+        <ResultBubble
+          result={fillResult}
+          onClose={() => setShowResult(false)}
+          t={t}
+          onOpenProfile={() => window.open(chrome.runtime.getURL('/dashboard.html') + '#basic', '_blank')}
+        />
       )}
-      {toast && <ToolbarToast message={toast} onDismiss={() => setToast(null)} />}
+      {toast && (
+        <ToolbarToast
+          message={toast.msg}
+          variant={toast.variant}
+          actionLabel={toast.variant === 'error' ? t('dialog.retry') : undefined}
+          onAction={toast.retry}
+          onDismiss={() => setToast(null)}
+        />
+      )}
       <div style={{ position: 'relative' }}>
         <FloatingToolbar
           onPositionChange={handlePositionChange}
