@@ -1,6 +1,6 @@
 // components/popup/CandidateListField.tsx
 import React, { useState } from 'react';
-import { StarIcon, EditIcon, TrashIcon } from '@/lib/ui/icons';
+import { StarIcon, EditIcon, TrashIcon, PlusIcon } from '@/lib/ui/icons';
 import type { FieldCandidate } from '@/lib/capture/candidate';
 import { useI18n, arrow } from '@/lib/i18n';
 
@@ -52,6 +52,18 @@ export default function CandidateListField({
     onAdd(addValue.trim(), addLabel.trim());
     resetAdd();
   };
+  // The rename box elsewhere in this app already commits on Enter and drops out
+  // on Escape; these two forms had autoFocus and nothing else, so the keyboard
+  // could get in but not leave.
+  const onAddKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') { e.preventDefault(); submitAdd(); }
+    if (e.key === 'Escape') { e.preventDefault(); resetAdd(); }
+  };
+  const onEditKey = (e: React.KeyboardEvent, id: string) => {
+    if (e.key === 'Enter') { e.preventDefault(); submitEdit(id); }
+    if (e.key === 'Escape') { e.preventDefault(); setEditingId(null); }
+  };
+
   const beginEdit = (c: FieldCandidate) => {
     setEditingId(c.id);
     setEditValue(c.value);
@@ -69,16 +81,16 @@ export default function CandidateListField({
         <label className="text-xs text-ink2">{label}</label>
         {!adding && (
           <button
-            className="text-xs text-link hover:text-link"
+            className="fp-focus inline-flex min-h-6 items-center gap-1 rounded-full px-2 text-xs text-link hover:bg-tint hover:text-link transition-colors"
             onClick={() => setAdding(true)}
           >
-            {t('profile.candidate.add')}
+            <PlusIcon size={13} />{t('profile.candidate.add')}
           </button>
         )}
       </div>
 
       {candidates.length === 0 && !adding && (
-        <div className="text-xs text-ink2 italic">
+        <div className="text-xs text-ink2">
           {t('profile.candidate.noCandidates')}
         </div>
       )}
@@ -91,27 +103,32 @@ export default function CandidateListField({
             const isPinned = pinnedId === c.id;
             return (
               <div key={c.id} className="flex items-start gap-2 text-xs py-1 px-1">
-                {!isEditing && (
-                  <span className="text-ink2 mt-0.5">{isDefault ? '●' : '○'}</span>
+                {!isEditing && isDefault && (
+                  // A tint chip, not naked link blue: the row is a state label,
+                  // and blue-on-canvas is what this app uses for things you can
+                  // click.
+                  <span className="shrink-0 mt-0.5 px-1.5 py-0.5 rounded-md bg-tint text-[10px] font-semibold text-link">{t('profile.candidate.default')}</span>
                 )}
                 <div className="flex-1 min-w-0">
                   {isEditing ? (
                     <div className="space-y-1">
                       <input
-                        className="w-full bg-fill border border-line rounded-lg px-2 py-1"
+                        className="fp-input w-full text-xs"
                         value={editValue} onChange={(e) => setEditValue(e.target.value)}
+                        onKeyDown={(e) => onEditKey(e, c.id)}
                         placeholder={valueInputPlaceholder}
                       />
                       <input
-                        className="w-full bg-fill border border-line rounded-lg px-2 py-1"
+                        className="fp-input w-full text-xs"
                         value={editLabel} onChange={(e) => setEditLabel(e.target.value)}
+                        onKeyDown={(e) => onEditKey(e, c.id)}
                         placeholder={t('profile.candidate.labelPlaceholder')}
                       />
                       <div className="flex gap-2">
-                        <button className="text-link" onClick={() => submitEdit(c.id)}>
+                        <button className="fp-focus text-link" onClick={() => submitEdit(c.id)}>
                           {t('profile.candidate.save')}
                         </button>
-                        <button className="text-ink2" onClick={() => setEditingId(null)}>
+                        <button className="fp-focus text-ink2" onClick={() => setEditingId(null)}>
                           {t('profile.candidate.cancel')}
                         </button>
                       </div>
@@ -124,16 +141,17 @@ export default function CandidateListField({
                   )}
                 </div>
                 {!isEditing && (
-                  <div className="flex gap-2 shrink-0 text-ink2">
+                  <div className="flex gap-0.5 shrink-0 text-ink2">
                     <button
+                      className="fp-focus w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-fill"
                       title={isPinned ? t('candidate.picker.unpin') : t('candidate.picker.pin')}
                       onClick={() => onSetPin(isPinned ? null : c.id)}
                     ><StarIcon size={14} filled={isPinned} /></button>
-                    <button title={t('candidate.dashboard.editValue')} onClick={() => beginEdit(c)}><EditIcon size={14} /></button>
+                    <button className="fp-focus w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-fill" title={t('candidate.dashboard.editValue')} onClick={() => beginEdit(c)}><EditIcon size={14} /></button>
                     <button
                       title={t('candidate.picker.delete')}
                       onClick={() => onDelete(c.id)}
-                      className="text-danger hover:text-danger"
+                      className="fp-focus w-7 h-7 inline-flex items-center justify-center rounded-full text-danger hover:bg-danger-bg"
                     ><TrashIcon size={14} /></button>
                   </div>
                 )}
@@ -146,21 +164,23 @@ export default function CandidateListField({
       {adding && (
         <div className="mt-1 space-y-1 bg-sunken border border-line rounded-lg p-2">
           <input
-            className="w-full bg-fill border border-line rounded-lg px-2 py-1 text-xs"
+            className="fp-input w-full text-xs"
             value={addValue} onChange={(e) => setAddValue(e.target.value)}
+            onKeyDown={onAddKey}
             placeholder={valueInputPlaceholder}
             autoFocus
           />
           <input
-            className="w-full bg-fill border border-line rounded-lg px-2 py-1 text-xs"
+            className="fp-input w-full text-xs"
             value={addLabel} onChange={(e) => setAddLabel(e.target.value)}
+            onKeyDown={onAddKey}
             placeholder={t('profile.candidate.labelPlaceholder')}
           />
           <div className="flex gap-2 text-xs">
-            <button className="text-link" onClick={submitAdd}>
+            <button className="fp-focus text-link" onClick={submitAdd}>
               {t('profile.candidate.save')}
             </button>
-            <button className="text-ink2" onClick={resetAdd}>
+            <button className="fp-focus text-ink2" onClick={resetAdd}>
               {t('profile.candidate.cancel')}
             </button>
           </div>
@@ -179,10 +199,9 @@ export default function CandidateListField({
                     {domain} {arrow(locale)} {c ? (c.label ? `${c.value} (${c.label})` : c.value) : `(${t('candidate.domainPref.missing')})`}
                   </span>
                   <button
-                    className="text-danger hover:text-danger"
-                    title={t('candidate.domainPref.clear')}
+                    className="fp-focus shrink-0 rounded-full px-2 py-1 text-xs text-ink2 hover:text-danger hover:bg-danger-bg transition-colors"
                     onClick={() => onClearDomainPref(domain)}
-                  ><TrashIcon size={14} /></button>
+                  >{t('candidate.domainPref.clear')}</button>
                 </div>
               );
             })}
