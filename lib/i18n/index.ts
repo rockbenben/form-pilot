@@ -105,6 +105,70 @@ export function arrow(locale: Locale): string {
   return isRtl(locale) ? '←' : '→';
 }
 
+/**
+ * Plural form selection.
+ *
+ * A dictionary value may carry forms separated by `|||`, in CLDR order
+ * (one / few / many, or one / two / other for Arabic). `t()` picks one with the
+ * number it is interpolating, because 「{n} days ago」 with n=1 and 「Сохранено
+ * {n} полей」 with n=2 are both wrong no matter how the single form is chosen.
+ *
+ * Locales whose language does not inflect by number (zh / ja / ko / th / vi /
+ * id / tr) always take the first form, so their dictionaries keep one string
+ * and never need a pipe.
+ */
+const PLURAL_COUNT_VARS = ['n', 'count', 'filled', 'total', 'm'] as const;
+
+/** Index into the `|||` list for this locale and number. */
+export function pluralIndex(locale: Locale, n: number): number {
+  const i = Math.abs(Math.trunc(n));
+  const mod10 = i % 10;
+  const mod100 = i % 100;
+  switch (locale) {
+    case 'zh_CN': case 'zh_TW': case 'ja': case 'ko': case 'th': case 'vi': case 'id': case 'tr':
+      return 0;
+    case 'fr':
+      return i === 0 || i === 1 ? 0 : 1;
+    case 'hi':
+      return i === 0 || i === 1 ? 0 : 1;
+    case 'ru':
+      if (mod10 === 1 && mod100 !== 11) return 0;
+      if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) return 1;
+      return 2;
+    case 'pl':
+      if (i === 1) return 0;
+      if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) return 1;
+      return 2;
+    case 'ar':
+      if (i === 1) return 0;
+      if (i === 2) return 1;
+      return 2;
+    default:
+      return i === 1 ? 0 : 1;
+  }
+}
+
+/**
+ * Resolve one message: pick a plural form if the value carries any, then
+ * substitute `{name}`-style placeholders.
+ */
+export function resolveMessage(
+  raw: string,
+  locale: Locale,
+  vars?: Record<string, string | number>,
+): string {
+  let out = raw;
+  if (out.includes('|||')) {
+    const forms = out.split('|||');
+    const countVar = PLURAL_COUNT_VARS.find((k) => typeof vars?.[k] === 'number' || typeof vars?.[k] === 'string');
+    const n = countVar ? Number(vars?.[countVar]) : NaN;
+    const idx = Number.isFinite(n) ? pluralIndex(locale, n) : 0;
+    out = forms[Math.min(idx, forms.length - 1)];
+  }
+  if (vars) for (const [k, v] of Object.entries(vars)) out = out.replaceAll(`{${k}}`, String(v));
+  return out;
+}
+
 const LOCALE_CODES = new Set<string>(LOCALES.map((l) => l.code));
 
 /**
@@ -227,11 +291,8 @@ export function useI18nProvider(): I18nContextType {
   }, []);
 
   const t = useCallback(
-    (key: string, vars?: Record<string, string | number>): string => {
-      let s = MESSAGES[locale][key] ?? key;
-      if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
-      return s;
-    },
+    (key: string, vars?: Record<string, string | number>): string =>
+      resolveMessage(MESSAGES[locale][key] ?? key, locale, vars),
     [locale],
   );
 
@@ -240,9 +301,5 @@ export function useI18nProvider(): I18nContextType {
 
 /** Standalone t function for use outside React context (e.g. toolbar Shadow DOM). */
 export function makeT(locale: Locale): (key: string, vars?: Record<string, string | number>) => string {
-  return (key, vars) => {
-    let s = MESSAGES[locale][key] ?? key;
-    if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
-    return s;
-  };
+  return (key, vars) => resolveMessage(MESSAGES[locale][key] ?? key, locale, vars);
 }

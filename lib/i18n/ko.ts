@@ -1,6 +1,5 @@
 export const ko = {
   'app.name': 'FormPilot',
-  'app.subtitle': '프로필 · 자동 입력 · 스마트 매칭',
 
   'nav.basic': '기본 정보',
   'nav.education': '학력',
@@ -11,7 +10,7 @@ export const ko = {
   'nav.custom': '커스텀',
   'nav.settings': '설정',
 
-  'resume.new': '+ 새 프로필',
+  'resume.new': '새 프로필',
   'resume.default': '프로필',
   'resume.delete': '삭제',
   'resume.delete.title': '이 프로필을 삭제할까요?',
@@ -24,8 +23,6 @@ export const ko = {
   'resume.rename': '이름 변경',
   'resume.hint': '클릭해 전환 · 더블클릭해 이름 변경',
 
-  'status.fields': '항목',
-  'status.completion': '완성도',
   'status.import': '가져오기',
   'status.export': '내보내기',
 
@@ -98,12 +95,13 @@ export const ko = {
   'jobPref.salaryRange': '희망 연봉',
   'jobPref.jobType': '고용 형태',
   'jobPref.availableDate': '입사 가능일',
+  'jobPref.availableDate.placeholder': '예: 즉시 · 1개월 이내 · 2026-11-01',
 
   'custom.title': '사용자 정의 항목',
   'custom.description': '사이트별 질문에 대응할 사용자 정의 키-값 항목을 추가합니다.',
   'custom.key': '항목 이름',
   'custom.value': '값',
-  'custom.add': '+ 항목 추가',
+  'custom.add': '항목 추가',
 
   'settings.title': '설정',
   'settings.language': '언어',
@@ -123,13 +121,17 @@ export const ko = {
   'date.present': '현재',
   'section.error.title': '이 섹션을 열 수 없습니다',
   'section.error.hint': '저장된 데이터를 읽을 수 없습니다. 나머지는 정상이니 왼쪽에서 다른 섹션을 선택하세요. 프로필은 그대로입니다.',
-  'array.add': '+ 추가',
+  'section.error.details': '기술 세부정보 보기',
+  'section.error.copy': '진단 정보 복사',
+  'section.error.copied': '복사됨',
+  'array.add': '추가',
   'array.delete': '삭제',
 
   'tag.placeholder': '입력 후 Enter',
+  'field.clearStored': '지우기',
+  'field.unreadableValue': '저장된 값: {value} — 월 선택기가 읽을 수 없습니다',
 
-  'popup.tagline': '한 번 입력 · 어디서나 자동 입력',
-  'popup.currentResume': '프로필',
+  'popup.currentResume': '현재 프로필',
   'popup.result.title': '지난 입력',
   'popup.filling': '입력 중...',
   'popup.stat.filled': '입력됨',
@@ -142,24 +144,21 @@ export const ko = {
   'popup.noResume': '프로필 없음',
   'popup.edit': '프로필 편집',
   'popup.fill': '이 페이지 입력',
-  'popup.fill.filled': '{total}개 중 {filled}개 입력',
+  'popup.state.fewFields': '이 페이지는 지원서로 보이지 않아 도구모음이 나타나지 않았습니다. 필요하면 "이 페이지 입력"을 누르세요.',
   'popup.fill.empty': '프로필에 없는 항목이 {n}개 있습니다',
   'popup.fill.none': '이 페이지에서 입력 가능한 항목을 찾지 못했습니다',
-  'popup.fill.error': '입력에 실패했습니다. 확장을 방금 설치했거나 설치 전에 열어 둔 탭이라면 페이지를 새로고침한 뒤 다시 시도하세요.',
-  'popup.progress': '{total}개 중 {filled}개 입력 · {pct}%',
-  'popup.hint.firstTime': '먼저 프로필을 작성한 뒤, 어떤 양식에서든 "이 페이지 입력"을 누르면 자동으로 채워집니다',
+  'popup.fill.error': '이 페이지에 연결되지 않았습니다. 입력한 내용이 있으면 "임시 저장"을 누른 뒤 새로고침하세요.',
+  'popup.save.error': '이번에는 저장하지 못했습니다.',
+  'popup.hint.firstTime': '위의 "새 프로필"로 만들고 내용을 채우면 이 페이지를 한 번에 채울 수 있어요',
 
   'status.saving': '저장 중...',
   'status.saved': '저장됨',
 
   'toolbar.fill': '자동 입력',
-  'toolbar.progress': '입력 현황',
   'toolbar.result': '입력 결과',
   'toolbar.filled': '입력됨',
   'toolbar.uncertain': '확인 필요',
-  'toolbar.unrecognized': '인식 안 됨',
   'toolbar.empty': '프로필에 없음',
-  'toolbar.empty.hint': '항목은 인식했지만 프로필에 해당 내용이 없습니다',
   'toolbar.unrecognized.note': '이력서 데이터가 아닌 {n}개 항목은 건너뛰었습니다',
 
   // ── Capture feature ─────────────────────────────────────────────
@@ -167,6 +166,7 @@ export const ko = {
   'toolbar.close': '닫기',
   'toolbar.close.thisPage': '이 페이지에서 숨기기',
   'toolbar.close.thisSite': '이 사이트에서 표시 안 함',
+  'toolbar.close.thisSite.hint': '이 사이트에서 도구모음을 표시하지 않습니다. 되돌리려면 팝업 상단의 "되돌리기" 또는 "설정 · 사이트 규칙"의 "삭제"를 쓰세요.',
 
   'capture.menu.draft': '임시 저장',
   'capture.menu.writeback': '프로필에 저장',
@@ -178,7 +178,7 @@ export const ko = {
   'capture.toast.memory.saved': '{n}개 항목을 기억했습니다',
   'capture.toast.nothingToWriteBack': '이 페이지에 저장할 항목이 없습니다',
   'capture.toast.noActiveResume': '활성 프로필을 선택하세요',
-  'capture.toast.storageFull': '저장 공간이 부족합니다. Dashboard에서 정리하세요',
+  'capture.toast.storageFull': '저장 공간이 없습니다. "저장된 페이지"에서 오래된 초안을 지우세요',
 
   'capture.badge.detected': '{n}개 항목의 임시 저장본을 발견했습니다 ({time})',
   'capture.badge.restore': '복원',
@@ -186,6 +186,7 @@ export const ko = {
   'capture.badge.ignore': '무시',
   'capture.badge.delete': '삭제',
   'capture.badge.restored': '{filled}/{total}개 복원됨',
+  'capture.badge.restored.none': '이 페이지의 항목은 초안과 일치하지 않았습니다. 초안은 그대로 있습니다',
 
   'time.justNow': '방금',
   'time.minutesAgo': '{n}분 전',
@@ -200,15 +201,12 @@ export const ko = {
   'savedPages.form.title': '양식 기록',
   'savedPages.form.empty': 'URL 간 양식 기록 없음',
   'savedPages.form.clearAll': '모두 지우기',
-  'savedPages.form.column.label': '항목',
-  'savedPages.form.column.value': '저장된 값',
-  'savedPages.form.column.hits': '횟수',
-  'savedPages.form.column.source': '출처 URL',
   'savedPages.column.url': 'URL',
   'savedPages.column.savedAt': '저장 시각',
   'savedPages.column.fields': '항목 수',
   'savedPages.column.actions': '작업',
   'savedPages.action.view': '보기',
+  'savedPages.action.restore': '이 페이지에 복원',
   'savedPages.action.delete': '삭제',
 
   'settings.group.general': '일반',
@@ -232,7 +230,7 @@ export const ko = {
   'popup.siteDisabled.undo': '되돌리기',
 
   // ── Multi-value candidate picker ─────────────────────────────
-  'candidate.picker.manage': '모든 후보 관리 →',
+  'candidate.picker.manage': '모든 후보 관리',
   'candidate.picker.pin': '기본으로 설정',
   'candidate.picker.unpin': '기본 해제',
   'candidate.picker.delete': '후보 삭제',
@@ -240,9 +238,6 @@ export const ko = {
   'candidate.picker.hitCountLabel': '{n}회 사용',
   'candidate.picker.lastSeen': '마지막 사용: {domain}',
   'candidate.domainPref.rememberToast': '{domain}에서 "{value}"를 기억할까요?',
-  'candidate.domainPref.remember': '기억',
-  'candidate.domainPref.onceOnly': '이번만',
-  'candidate.domainPref.cancel': '취소',
   'candidate.domainPref.missing': '없음',
   'candidate.domainPref.clear': '해제',
   'candidate.dashboard.addCandidate': '후보 추가',
@@ -256,11 +251,31 @@ export const ko = {
   'candidate.dashboard.cancel': '취소',
 
   // ── Profile multi-value (Phase B) ─────────────────────────────
-  'profile.candidate.add': '+ 추가',
+  'profile.candidate.add': '추가',
   'profile.candidate.labelPlaceholder': '라벨 (개인 / 업무)',
   'profile.candidate.valuePlaceholder.phone': '휴대폰 번호',
   'profile.candidate.valuePlaceholder.email': '이메일 주소',
   'profile.candidate.noCandidates': '미설정',
   'profile.candidate.save': '저장',
   'profile.candidate.cancel': '취소',
+  'import.json.hint': '이 확장 프로그램이 내보낸 백업 파일입니다. 내용대로 복원됩니다.',
+  'import.resume.hint': '이력서 PDF 또는 Word 파일입니다. 항목을 본문에서 추정하니 지원 전 확인하세요.',  // ── design preview 第 1 轮加入：撤销条 / 确认框 / 空态提示 / 气泡下一步 ──
+  'dialog.cancel': '취소',
+  'dialog.dismiss': '알겠습니다',
+  'dialog.retry': '다시 시도',
+  'dialog.undo': '실행 취소',
+  'array.deleted': '“{name}” 삭제됨',
+  'profile.candidate.default': '기본값',
+  'savedPages.clearAll.title': '양식 기록을 모두 지울까요?',
+  'savedPages.clearAll.body': '사이트 간 기록 {n}개가 삭제되며 되돌릴 수 없습니다.',
+  'savedPages.drafts.empty.hint': '지원서 페이지에서 도구모음의 저장 ▸ 임시 저장을 누르세요.',
+  'savedPages.memory.empty.hint': '‘이 페이지 기억’은 이 주소가 물은 내용을 저장합니다.',
+  'savedPages.form.empty.hint': '한 사이트에서 입력한 답이 다른 사이트로 이어집니다.',
+  'settings.loading': '불러오는 중…',
+  'toolbar.field.unknown': '이름 없는 필드',
+  'bubble.more': '다른 {n}개는 표시되지 않음',
+  'bubble.fix': '프로필에 {n}개 추가',
+  'toolbar.hidden': '이 페이지에서 도구모음을 숨겼습니다. 새로 고침하면 돌아옵니다.',
+  'savedPages.fields.title': '이 초안에는 필드 {n}개가 있습니다',
+  'savedPages.memory.fields.title': '이 기억에는 필드 {n}개가 있습니다',
 };

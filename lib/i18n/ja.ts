@@ -1,6 +1,5 @@
 export const ja = {
   'app.name': 'FormPilot',
-  'app.subtitle': 'プロフィール · 自動入力 · スマートマッチング',
 
   'nav.basic': '基本情報',
   'nav.education': '学歴',
@@ -11,7 +10,7 @@ export const ja = {
   'nav.custom': 'カスタム',
   'nav.settings': '設定',
 
-  'resume.new': '+ 新規プロフィール',
+  'resume.new': '新規プロフィール',
   'resume.default': 'プロフィール',
   'resume.delete': '削除',
   'resume.delete.title': 'このプロフィールを削除しますか？',
@@ -24,8 +23,6 @@ export const ja = {
   'resume.rename': '名前を変更',
   'resume.hint': 'クリックで切替 · ダブルクリックで名前変更',
 
-  'status.fields': '項目',
-  'status.completion': '完成度',
   'status.import': 'インポート',
   'status.export': 'エクスポート',
 
@@ -98,12 +95,13 @@ export const ja = {
   'jobPref.salaryRange': '希望年収',
   'jobPref.jobType': '雇用形態',
   'jobPref.availableDate': '入社可能日',
+  'jobPref.availableDate.placeholder': '例：ただちに · 1か月以内 · 2026-11-01',
 
   'custom.title': 'カスタム項目',
   'custom.description': 'サイト固有の質問用に、独自のキーと値の項目を追加できます。',
   'custom.key': '項目名',
   'custom.value': '値',
-  'custom.add': '+ 項目を追加',
+  'custom.add': '項目を追加',
 
   'settings.title': '設定',
   'settings.language': '言語',
@@ -123,13 +121,17 @@ export const ja = {
   'date.present': '現在',
   'section.error.title': 'このセクションを開けません',
   'section.error.hint': '保存されたデータを読み込めませんでした。他の部分は正常に動作します。左のメニューから別のセクションを選んでください。プロフィールは失われていません。',
-  'array.add': '+ 追加',
+  'section.error.details': '技術詳細を表示',
+  'section.error.copy': '診断情報をコピー',
+  'section.error.copied': 'コピーしました',
+  'array.add': '追加',
   'array.delete': '削除',
 
   'tag.placeholder': '入力して Enter',
+  'field.clearStored': '消す',
+  'field.unreadableValue': '保存値：{value} — 月ピッカーでは読めません',
 
-  'popup.tagline': '一度入力 · どこでも自動入力',
-  'popup.currentResume': 'プロフィール',
+  'popup.currentResume': '現在のプロフィール',
   'popup.result.title': '前回の入力',
   'popup.filling': '入力中...',
   'popup.stat.filled': '入力済み',
@@ -142,24 +144,21 @@ export const ja = {
   'popup.noResume': 'プロフィール未作成',
   'popup.edit': 'プロフィールを編集',
   'popup.fill': 'このページを入力',
-  'popup.fill.filled': '{total} 件中 {filled} 件入力',
+  'popup.state.fewFields': 'このページは応募フォームに見えなかったため、ツールバーは表示されませんでした。使うには「このページを入力」を押してください。',
   'popup.fill.empty': 'プロフィールに未登録の項目が {n} 件あります',
   'popup.fill.none': 'このページに入力可能な項目は見つかりません',
-  'popup.fill.error': '入力に失敗しました。拡張機能をインストールした直後や、インストール前から開いていたタブの場合は、ページを再読み込みして再試行してください。',
-  'popup.progress': '{total} 件中 {filled} 件入力 · {pct}%',
-  'popup.hint.firstTime': '先にプロフィールを登録し、フォームで「このページを入力」を押すと自動入力されます',
+  'popup.fill.error': 'このページに接続できません。入力済みなら「下書き」を保存してからページを更新してください。',
+  'popup.save.error': '今回は保存できませんでした。',
+  'popup.hint.firstTime': '上の「新規プロフィール」で作成し、常用情報を入れると、このページをワンタップで入力できます',
 
   'status.saving': '保存中...',
   'status.saved': '保存しました',
 
   'toolbar.fill': '自動入力',
-  'toolbar.progress': '入力状況',
   'toolbar.result': '入力結果',
   'toolbar.filled': '入力済み',
   'toolbar.uncertain': '要確認',
-  'toolbar.unrecognized': '未認識',
   'toolbar.empty': 'プロフィールに無し',
-  'toolbar.empty.hint': '項目は認識できましたが、プロフィールに該当する内容がありません',
   'toolbar.unrecognized.note': '他に {n} 件の項目は履歴書データではないためスキップしました',
 
   // ── Capture feature ─────────────────────────────────────────────
@@ -167,6 +166,7 @@ export const ja = {
   'toolbar.close': '閉じる',
   'toolbar.close.thisPage': 'このページでは隠す',
   'toolbar.close.thisSite': 'このサイトでは表示しない',
+  'toolbar.close.thisSite.hint': 'このサイトではツールバーを表示しなくなります。元に戻すには、ポップアップ上部の「元に戻す」、または「設定 · サイトルール」の「削除」を使ってください',
 
   'capture.menu.draft': '下書き保存',
   'capture.menu.writeback': 'プロフィールへ保存',
@@ -178,7 +178,7 @@ export const ja = {
   'capture.toast.memory.saved': '{n} 件の項目を記憶しました',
   'capture.toast.nothingToWriteBack': 'このページに保存できる項目はありません',
   'capture.toast.noActiveResume': '有効なプロフィールを選択してください',
-  'capture.toast.storageFull': '保存容量が不足しています。Dashboard で整理してください',
+  'capture.toast.storageFull': '空き容量がありません。「保存したページ」から古い下書きを削除してください',
 
   'capture.badge.detected': '{n} 件の下書きを検出（{time}）',
   'capture.badge.restore': '復元',
@@ -186,6 +186,7 @@ export const ja = {
   'capture.badge.ignore': '無視',
   'capture.badge.delete': '削除',
   'capture.badge.restored': '{filled}/{total} 件を復元しました',
+  'capture.badge.restored.none': 'このページの項目は草稿と一致しませんでした。草稿は残っています',
 
   'time.justNow': 'たった今',
   'time.minutesAgo': '{n} 分前',
@@ -200,15 +201,12 @@ export const ja = {
   'savedPages.form.title': 'フォーム記録',
   'savedPages.form.empty': 'URL をまたぐフォーム記録なし',
   'savedPages.form.clearAll': 'すべて削除',
-  'savedPages.form.column.label': '項目',
-  'savedPages.form.column.value': '保存値',
-  'savedPages.form.column.hits': '回数',
-  'savedPages.form.column.source': '参照元 URL',
   'savedPages.column.url': 'URL',
   'savedPages.column.savedAt': '保存日時',
   'savedPages.column.fields': '項目数',
   'savedPages.column.actions': '操作',
   'savedPages.action.view': '表示',
+  'savedPages.action.restore': 'このページに復元',
   'savedPages.action.delete': '削除',
 
   'settings.group.general': '一般',
@@ -232,7 +230,7 @@ export const ja = {
   'popup.siteDisabled.undo': '元に戻す',
 
   // ── Multi-value candidate picker ─────────────────────────────
-  'candidate.picker.manage': '候補をすべて管理 →',
+  'candidate.picker.manage': '候補をすべて管理',
   'candidate.picker.pin': '既定に設定',
   'candidate.picker.unpin': '既定を解除',
   'candidate.picker.delete': '候補を削除',
@@ -240,9 +238,6 @@ export const ja = {
   'candidate.picker.hitCountLabel': '{n} 回使用',
   'candidate.picker.lastSeen': '前回: {domain}',
   'candidate.domainPref.rememberToast': '{domain} で「{value}」を記憶しますか？',
-  'candidate.domainPref.remember': '記憶',
-  'candidate.domainPref.onceOnly': '今回のみ',
-  'candidate.domainPref.cancel': 'キャンセル',
   'candidate.domainPref.missing': '削除済み',
   'candidate.domainPref.clear': '解除',
   'candidate.dashboard.addCandidate': '候補を追加',
@@ -256,11 +251,31 @@ export const ja = {
   'candidate.dashboard.cancel': 'キャンセル',
 
   // ── Profile multi-value (Phase B) ─────────────────────────────
-  'profile.candidate.add': '+ 追加',
+  'profile.candidate.add': '追加',
   'profile.candidate.labelPlaceholder': 'ラベル（個人 / 仕事）',
   'profile.candidate.valuePlaceholder.phone': '電話番号',
   'profile.candidate.valuePlaceholder.email': 'メールアドレス',
   'profile.candidate.noCandidates': '未設定',
   'profile.candidate.save': '保存',
   'profile.candidate.cancel': 'キャンセル',
+  'import.json.hint': 'この拡張機能が書き出したバックアップです。ファイルの内容대로復元されます。',
+  'import.resume.hint': '履歴書の PDF / Word です。項目は本文から推定するため、応募前に見直してください。',  // ── design preview 第 1 轮加入：撤销条 / 确认框 / 空态提示 / 气泡下一步 ──
+  'dialog.cancel': 'キャンセル',
+  'dialog.dismiss': '了解',
+  'dialog.retry': '再試行',
+  'dialog.undo': '元に戻す',
+  'array.deleted': '「{name}」を削除しました',
+  'profile.candidate.default': '既定',
+  'savedPages.clearAll.title': 'フォーム記録をすべて消去しますか？',
+  'savedPages.clearAll.body': 'クロスサイトの記録 {n} 件が削除され、元に戻せません。',
+  'savedPages.drafts.empty.hint': '応募ページでツールバーの「保存」→「下書き保存」を選択します。',
+  'savedPages.memory.empty.hint': '「このページを記憶」はその URL が聞いた内容を保存します。',
+  'savedPages.form.empty.hint': 'あるサイトで入力した答えは、次のサイトにも引き継がれます。',
+  'settings.loading': '読み込み中…',
+  'toolbar.field.unknown': '名称なしの項目',
+  'bubble.more': '他 {n} 件は未表示',
+  'bubble.fix': 'プロフィールに {n} 件を追加',
+  'toolbar.hidden': 'このページではツールバーを非表示にしました。再読み込みで戻ります。',
+  'savedPages.fields.title': 'この下書きには {n} 件の項目があります',
+  'savedPages.memory.fields.title': 'この記憶には {n} 件の項目があります',
 };

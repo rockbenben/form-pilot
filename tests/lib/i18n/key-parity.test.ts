@@ -18,8 +18,12 @@ import { en } from '@/lib/i18n/en';
  */
 const EN = en as Record<string, string>;
 
+// The set of variables a locale must interpolate. Deliberately a set, not a
+// multiset: a plural-form value spells `{n}` once per form ('{n} day ago|||
+// {n} days ago') while a number-neutral language states it once, and both are
+// complete. What must not drift is *which* variables a string demands.
 const placeholders = (s: string) =>
-  [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
+  [...new Set([...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort().join(',');
 
 /** Every locale except the reference one, with its dictionary. */
 const OTHERS = LOCALES.map((l) => l.code)

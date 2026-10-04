@@ -1,7 +1,6 @@
 export const zh_CN = {
   // App
   'app.name': 'FormPilot',
-  'app.subtitle': '个人资料 · 自动填写 · 智能匹配',
 
   // Sidebar
   'nav.basic': '基本信息',
@@ -14,7 +13,7 @@ export const zh_CN = {
   'nav.settings': '设置',
 
   // Profile selector
-  'resume.new': '+ 新资料',
+  'resume.new': '新资料',
   'resume.default': '资料',
   'resume.delete': '删除',
   'resume.delete.title': '删除这份资料？',
@@ -28,8 +27,6 @@ export const zh_CN = {
   'resume.hint': '点击切换 · 双击重命名',
 
   // Status bar
-  'status.fields': '字段',
-  'status.completion': '完成度',
   'status.import': '导入',
   'status.export': '导出',
 
@@ -63,10 +60,10 @@ export const zh_CN = {
   // Education
   'education.title': '教育经历',
   'education.school': '学校',
-  'education.schoolEn': '学校(英文)',
+  'education.schoolEn': '学校（英文）',
   'education.degree': '学位',
   'education.major': '专业',
-  'education.majorEn': '专业(英文)',
+  'education.majorEn': '专业（英文）',
   'education.gpa': 'GPA',
   'education.gpaScale': '满分',
   'education.startDate': '开始日期',
@@ -76,9 +73,9 @@ export const zh_CN = {
   // Work
   'work.title': '工作经历',
   'work.company': '公司',
-  'work.companyEn': '公司(英文)',
+  'work.companyEn': '公司（英文）',
   'work.jobTitle': '职位',
-  'work.jobTitleEn': '职位(英文)',
+  'work.jobTitleEn': '职位（英文）',
   'work.department': '部门',
   'work.location': '工作地点',
   'work.startDate': '开始日期',
@@ -108,13 +105,14 @@ export const zh_CN = {
   'jobPref.salaryRange': '薪资范围',
   'jobPref.jobType': '工作类型',
   'jobPref.availableDate': '到岗时间',
+  'jobPref.availableDate.placeholder': '如：随时 · 一个月内 · 2026-11-01',
 
   // Custom fields
   'custom.title': '自定义字段',
   'custom.description': '添加任意字段，用于应对平台特有的问题。',
   'custom.key': '字段名',
   'custom.value': '值',
-  'custom.add': '+ 添加字段',
+  'custom.add': '添加字段',
 
   // Settings
   'settings.title': '设置',
@@ -129,22 +127,26 @@ export const zh_CN = {
   'import.success.json': 'JSON 导入成功',
   'import.success.resume': '资料导入成功，请检查并补充信息',
   'import.error.format': '仅支持 PDF 和 Word 格式',
-  'import.error.legacyDoc': '这是 2003 版 .doc 格式，浏览器里读不了。用 Word 另存为 .docx 或导出 PDF 后再试。',
+  'import.error.legacyDoc': '这是 Word 97–2003 的 .doc 格式，浏览器读不了。请在 Word 里另存为 .docx 或导出 PDF，再试一次。',
   'import.parsing': '正在解析...',
 
   // Array section
   'date.present': '至今',
   'section.error.title': '这一页打不开',
   'section.error.hint': '这一项的存储数据读不了，其余部分不受影响——左侧切换到别的页面照常使用。资料本身没有丢。',
-  'array.add': '+ 添加',
+  'section.error.details': '查看技术细节',
+  'section.error.copy': '复制诊断信息',
+  'section.error.copied': '已复制',
+  'array.add': '添加',
   'array.delete': '删除此项',
 
   // Tag field
   'tag.placeholder': '输入后按 Enter 添加',
+  'field.clearStored': '清掉',
+  'field.unreadableValue': '存的是「{value}」——月份选择器认不出这个格式',
 
   // Popup
-  'popup.tagline': '一键投递 · 跨站复填',
-  'popup.currentResume': '资料',
+  'popup.currentResume': '当前资料',
   'popup.result.title': '本次填写',
   'popup.filling': '填写中...',
   'popup.stat.filled': '已填',
@@ -157,12 +159,12 @@ export const zh_CN = {
   'popup.noResume': '未创建资料',
   'popup.edit': '编辑资料',
   'popup.fill': '填写当前页面',
-  'popup.fill.filled': '已填 {filled}/{total} 项',
+  'popup.state.fewFields': '这一页看起来不像申请表，工具条没有自己出现。要用的话点「填写当前页面」。',
   'popup.fill.empty': '还有 {n} 项资料里没有，去补一下',
   'popup.fill.none': '这个页面没有识别到可填的字段',
-  'popup.fill.error': '填写失败。如果刚安装插件或页面在安装前已打开，请刷新页面后重试',
-  'popup.progress': '已填 {filled} / {total} 项（{pct}%）',
-  'popup.hint.firstTime': '先在「编辑资料」里填常用信息，打开网页后点「填写当前页面」一键填入',
+  'popup.fill.error': '没连上这个页面。要是已经填了东西，先点「暂存草稿」，再刷新页面重试。',
+  'popup.save.error': '这次没有保存上。',
+  'popup.hint.firstTime': '点上面的「新资料」，把常用信息填好，之后一键就能填入这页',
 
   // Status
   'status.saving': '保存中...',
@@ -170,13 +172,10 @@ export const zh_CN = {
 
   // Toolbar
   'toolbar.fill': '一键填写',
-  'toolbar.progress': '填写进度',
   'toolbar.result': '填写结果',
   'toolbar.filled': '已填',
-  'toolbar.uncertain': '需确认',
-  'toolbar.unrecognized': '未识别',
+  'toolbar.uncertain': '待确认',
   'toolbar.empty': '资料里没有',
-  'toolbar.empty.hint': '这些字段认得出来，但你的资料里是空的',
   'toolbar.unrecognized.note': '另有 {n} 个字段不属于简历信息，已跳过',
 
   // ── Capture feature ─────────────────────────────────────────────
@@ -184,6 +183,7 @@ export const zh_CN = {
   'toolbar.close': '关闭',
   'toolbar.close.thisPage': '本页收起',
   'toolbar.close.thisSite': '本站不再显示',
+  'toolbar.close.thisSite.hint': '整站都不再出现工具条。想撤回：弹窗顶部有「撤销」，「设置 · 站点规则」里有「移除」',
 
   'capture.menu.draft': '保存草稿',
   'capture.menu.writeback': '保存到资料',
@@ -195,7 +195,7 @@ export const zh_CN = {
   'capture.toast.memory.saved': '已记住本页 {n} 个字段',
   'capture.toast.nothingToWriteBack': '当前页没有可保存的字段',
   'capture.toast.noActiveResume': '请先选择一份活动资料',
-  'capture.toast.storageFull': '存储空间不足，请在 Dashboard 清理',
+  'capture.toast.storageFull': '浏览器存储满了。到「已保存页面」清掉旧草稿',
 
   'capture.badge.detected': '检测到 {n} 个字段的草稿（{time}）',
   'capture.badge.restore': '恢复',
@@ -203,6 +203,7 @@ export const zh_CN = {
   'capture.badge.ignore': '忽略',
   'capture.badge.delete': '删除',
   'capture.badge.restored': '已恢复 {filled}/{total} 个字段',
+  'capture.badge.restored.none': '这一页没有和草稿对上的字段，草稿还留着',
 
   'time.justNow': '刚刚',
   'time.minutesAgo': '{n} 分钟前',
@@ -217,15 +218,12 @@ export const zh_CN = {
   'savedPages.form.title': '表单记录',
   'savedPages.form.empty': '暂无跨站表单记录',
   'savedPages.form.clearAll': '全部清空',
-  'savedPages.form.column.label': '字段',
-  'savedPages.form.column.value': '保存值',
-  'savedPages.form.column.hits': '次数',
-  'savedPages.form.column.source': '来源 URL',
   'savedPages.column.url': '网址',
   'savedPages.column.savedAt': '保存时间',
   'savedPages.column.fields': '字段数',
   'savedPages.column.actions': '操作',
   'savedPages.action.view': '查看',
+  'savedPages.action.restore': '恢复到这一页',
   'savedPages.action.delete': '删除',
 
   'settings.group.general': '通用',
@@ -249,7 +247,7 @@ export const zh_CN = {
   'popup.siteDisabled.undo': '撤销',
 
   // ── 多候选值选择器 ─────────────────────────────────────────
-  'candidate.picker.manage': '管理全部候选 →',
+  'candidate.picker.manage': '管理全部候选',
   'candidate.picker.pin': '设为默认',
   'candidate.picker.unpin': '取消默认',
   'candidate.picker.delete': '删除候选',
@@ -257,9 +255,6 @@ export const zh_CN = {
   'candidate.picker.hitCountLabel': '{n} 次命中',
   'candidate.picker.lastSeen': '上次在 {domain}',
   'candidate.domainPref.rememberToast': '在 {domain} 下记住用「{value}」？',
-  'candidate.domainPref.remember': '记住',
-  'candidate.domainPref.onceOnly': '只此一次',
-  'candidate.domainPref.cancel': '取消',
   'candidate.domainPref.missing': '已失效',
   'candidate.domainPref.clear': '清除',
   'candidate.dashboard.addCandidate': '新增候选',
@@ -273,11 +268,31 @@ export const zh_CN = {
   'candidate.dashboard.cancel': '取消',
 
   // ── Profile 多值候选（Phase B）─────────────────────────────
-  'profile.candidate.add': '+ 新增',
+  'profile.candidate.add': '新增',
   'profile.candidate.labelPlaceholder': '标签（个人/工作）',
   'profile.candidate.valuePlaceholder.phone': '手机号',
   'profile.candidate.valuePlaceholder.email': '邮箱',
   'profile.candidate.noCandidates': '未填写',
   'profile.candidate.save': '保存',
   'profile.candidate.cancel': '取消',
+  'import.json.hint': '本扩展导出的备份文件。导入后按文件内容恢复。',
+  'import.resume.hint': '简历 PDF 或 Word。字段是从正文里认出来的，投递前先检查一遍。',  // ── design preview 第 1 轮加入：撤销条 / 确认框 / 空态提示 / 气泡下一步 ──
+  'dialog.cancel': '取消',
+  'dialog.dismiss': '知道了',
+  'dialog.retry': '重试',
+  'dialog.undo': '撤销',
+  'array.deleted': '已删除「{name}」',
+  'profile.candidate.default': '默认',
+  'savedPages.clearAll.title': '清空全部表单记录？',
+  'savedPages.clearAll.body': '会删掉 {n} 条跨站记录，无法撤销。',
+  'savedPages.drafts.empty.hint': '在任意投递页点工具条的「保存」，选「保存草稿」。',
+  'savedPages.memory.empty.hint': '「记住本页表单」会存下这个网址问过什么。',
+  'savedPages.form.empty.hint': '你在一家站填过的答案，会带到下一家。',
+  'settings.loading': '加载中…',
+  'toolbar.field.unknown': '未命名字段',
+  'bubble.more': '另有 {n} 项未列出',
+  'bubble.fix': '去资料里补这 {n} 项',
+  'toolbar.hidden': '工具条已在本页收起，刷新后会回来',
+  'savedPages.fields.title': '这份草稿包含 {n} 个字段',
+  'savedPages.memory.fields.title': '这份页面记忆包含 {n} 个字段',
 };
