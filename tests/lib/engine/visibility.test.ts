@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveVisibility, RESUME_FIELD_THRESHOLD, type VisibilityInput } from '@/lib/engine/visibility';
+import { resolveVisibility, visibilityReason, RESUME_FIELD_THRESHOLD, type VisibilityInput } from '@/lib/engine/visibility';
 
 function input(patch: Partial<VisibilityInput> = {}): VisibilityInput {
   return {
@@ -92,5 +92,42 @@ describe('resolveVisibility · an empty profile', () => {
   it('never overrides a never rule or manual mode', () => {
     expect(resolveVisibility(input({ profileHasData: true, override: 'never', resumeFieldCount: 20 }))).toBe(false);
     expect(resolveVisibility(input({ profileHasData: true, triggerMode: 'manual', resumeFieldCount: 20 }))).toBe(false);
+  });
+
+  /**
+   * The popup now reads the *reason* off the same resolver instead of
+   * recomputing clauses, so the two views of the decision may never disagree —
+   * a screen saying "this page is not an application form" while the toolbar
+   * sits there would be worse than saying nothing.
+   */
+  it('names one reason per input, and that reason agrees with the boolean', () => {
+    const combos: Array<Partial<VisibilityInput>> = [];
+    for (const override of [undefined, 'always', 'never'] as const) {
+      for (const triggerMode of ['auto', 'manual'] as const) {
+        for (const hasDraft of [false, true]) {
+          for (const hasMemory of [false, true]) {
+            for (const profileHasData of [false, true]) {
+              for (const resumeFieldCount of [0, RESUME_FIELD_THRESHOLD]) {
+                combos.push({ override, triggerMode, hasDraft, hasMemory, profileHasData, resumeFieldCount });
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(combos.length).toBe(96);
+    const seen = new Set<string>();
+    for (const patch of combos) {
+      const i = input(patch);
+      const reason = visibilityReason(i);
+      seen.add(reason);
+      expect(resolveVisibility(i), `${reason} for ${JSON.stringify(patch)}`)
+        .toBe(['site-always', 'has-draft', 'has-memory', 'application-page'].includes(reason));
+    }
+    // Every clause is reachable, so none of them is a branch nobody can land on.
+    expect([...seen].sort()).toEqual([
+      'application-page', 'few-fields', 'has-draft', 'has-memory',
+      'manual', 'profile-empty', 'site-always', 'site-never',
+    ]);
   });
 });

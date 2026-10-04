@@ -1,6 +1,7 @@
 import { findAdapter } from '@/lib/engine/adapters/registry';
 import { orchestrateFill } from '@/lib/engine/orchestrator';
-import type { FillResult } from '@/lib/engine/adapters/types';
+import type { FillResult, FillStatus } from '@/lib/engine/adapters/types';
+import { STATUS_HEX } from '@/lib/ui/field-status';
 import type { Resume, Settings } from '@/lib/storage/types';
 import { createEmptyResume } from '@/lib/storage/types';
 import type { DraftSnapshot, PageMemoryEntry } from '@/lib/capture/types';
@@ -14,9 +15,10 @@ import { collectWriteBack } from '@/lib/capture/writeback';
 import { normalizeUrlForDraft, normalizeUrlForMemory } from '@/lib/capture/url-key';
 import { resolveSiteOverride, safeHostname } from '@/lib/capture/domain-match';
 import { probeResumeFields } from '@/lib/engine/probe';
-import { resolveVisibility } from '@/lib/engine/visibility';
+import { resolveVisibility, visibilityReason, type VisibilityReason } from '@/lib/engine/visibility';
 import { normalizeDomain, type FieldDomainPrefs } from '@/lib/storage/domain-prefs-store';
 import { makeT, resolveLocale } from '@/lib/i18n';
+import { restoredMessage } from '@/lib/ui/message-outcome';
 import { computeSignatureFor } from '@/lib/capture/signature';
 import { wireCandidatePicker } from '@/lib/capture/picker-wiring';
 import type { MountedCandidatePicker } from '@/components/capture/mount-candidate-picker';
@@ -377,13 +379,12 @@ export default defineContentScript({
     let toolbarMountToken = 0;
 
     // ── Shared teardown ─────────────────────────────────────────────────────
-    // The toolbar/observer teardown sequence is identical everywhere it
-    // happens; only whether the draft badge also comes down differs. Hiding
-    // for a page ("Hide on this page", the Alt+Shift+F toggle) is not a
-    // statement about the user's saved draft, so those callers pass
-    // `includeBadge: false`. Only "Never on this site" and the storage
-    // listener's 'never' branch pass `true`.
-    function teardownToolbar({ includeBadge }: { includeBadge: boolean }): void {
+    // Every caller tears the same thing down and never the draft badge: hiding
+    // the toolbar for a page, or for a whole site, is a statement about the
+    // product's UI, not about the draft the user left here themselves. The
+    // badge comes down when the user dismisses or deletes it, or when
+    // refreshDraftBadge() replaces it.
+    function teardownToolbar(): void {
       // Must run first: the observer installed by ensureMounted() calls real
       // autofill on DOM mutations, so leaving it alive after a teardown is a
       // silent-autofill bug.
@@ -395,13 +396,6 @@ export default defineContentScript({
       // Abandons any in-flight ensureMounted() so it cannot resurrect a
       // toolbar this teardown just tore down.
       ++toolbarMountToken;
-      if (includeBadge) {
-        badge?.unmount();
-        badge = null;
-        // Abandons any in-flight refreshDraftBadge() so it cannot remount
-        // the badge after this teardown ran.
-        ++badgeRefreshToken;
-      }
     }
 
     // ── Opt-in gate ─────────────────────────────────────────────────────────
@@ -423,7 +417,7 @@ export default defineContentScript({
      * probe is synchronous main-thread work, so it costs nothing extra inside
      * a window we were going to spend on IPC anyway.
      */
-    async function runGate(): Promise<{ show: boolean; hasDraft: boolean }> {
+    async function runGate(): Promise<{ show: boolean; hasDraft: boolean; reason: VisibilityReason }> {
       const pending = Promise.all([
         chrome.runtime.sendMessage({
           type: 'GET_DRAFT',
@@ -444,16 +438,20 @@ export default defineContentScript({
       // A failed lookup must not silence the toolbar for someone whose profile
       // is fine, so an unusable reply is treated as "has data".
       const profileHasData = profileRes?.ok ? profileRes.data !== false : true;
+      const gateInput = {
+        override: currentOverride,
+        triggerMode,
+        hasDraft,
+        hasMemory,
+        resumeFieldCount,
+        profileHasData,
+      };
 
       return {
-        show: resolveVisibility({
-          override: currentOverride,
-          triggerMode,
-          hasDraft,
-          hasMemory,
-          resumeFieldCount,
-          profileHasData,
-        }),
+        show: resolveVisibility(gateInput),
+        // The same decision, kept so the popup can say *why* this page got no
+        // toolbar instead of recomputing the precedence over there.
+        reason: visibilityReason(gateInput),
         hasDraft,
       };
     }
@@ -467,14 +465,18 @@ export default defineContentScript({
     // auto-show work; everything summonable stays wired up regardless.
     const pageHasForm = countFormElements() > 3;
 
-    const gate = pageHasForm ? await runGate() : { show: false, hasDraft: false };
+    // A page with no form to speak of has already been answered by the gate's
+    // own first clause; the reason only has to be honest about that.
+    const gate = pageHasForm
+      ? await runGate()
+      : { show: false, hasDraft: false, reason: 'few-fields' as VisibilityReason };
     const shouldAutoShow = gate.show;
 
-    // The draft badge is not governed by resolveVisibility. A draft is the
-    // user's own half-finished application coming back to find them, and it
-    // expires after 30 days — suppressing it risks silent data loss. Only a
-    // 'never' site override silences it.
-    if (gate.hasDraft && currentOverride !== 'never') {
+    // The draft badge is not governed by resolveVisibility, and not governed by
+    // a site rule either. A draft is the user's own half-finished application
+    // coming back to find them; "stop showing me here" is about the product's
+    // toolbar, and swallowing the badge with it loses work silently.
+    if (gate.hasDraft) {
       await refreshDraftBadge();
     }
 
@@ -497,11 +499,10 @@ export default defineContentScript({
         triggerMode = next?.triggerMode ?? 'auto';
 
         // 'never' wins regardless of mount state. The badge has a lifecycle
-        // independent of `mounted` (it can be showing standalone in manual
-        // mode with no toolbar), so it must be torn down here too — not just
-        // when a toolbar happens to be live.
+        // independent of `mounted` — and it is deliberately outside this rule,
+        // so a site mute never takes the user's own saved draft with it.
         if (currentOverride === 'never') {
-          teardownToolbar({ includeBadge: true });
+          teardownToolbar();
           return;
         }
 
@@ -596,13 +597,15 @@ export default defineContentScript({
         onSaveMemory: handleSaveMemory,
         getHasActiveResume: () => hasActive,
         onHidePage: () => {
-          teardownToolbar({ includeBadge: false });
+          teardownToolbar();
         },
         onNeverSite: () => {
           chrome.runtime
             .sendMessage({ type: 'SET_SITE_OVERRIDE', domain: hostname, value: 'never' })
             .catch(() => { /* ignore */ });
-          teardownToolbar({ includeBadge: true });
+          // The badge stays: this click mutes the product, not the draft the
+          // user left here themselves.
+          teardownToolbar();
         },
       });
       // A teardown (or a teardown followed by a fresh ensureMounted()) may
@@ -651,7 +654,7 @@ export default defineContentScript({
           attempts += 1;
           runGate()
             .then((g) => {
-              if (g.hasDraft && currentOverride !== 'never') refreshDraftBadge().catch(() => {});
+              if (g.hasDraft) refreshDraftBadge().catch(() => {});
               if (g.show) return ensureMounted();
             })
             .catch(() => { /* ignore */ });
@@ -666,38 +669,43 @@ export default defineContentScript({
 
     let cleanupLateFormWatcher: (() => void) | null = null;
 
+    // Re-probing is not the same decision as showing. `runGate()` already
+    // applies resolveVisibility(), so a manual mode or a site mute keeps the
+    // toolbar off from here on — what the watchers also do is find a draft
+    // badge for a page whose form only appeared after load, and the 猎聘 / 智联
+    // / BOSS class the gate above calls common is exactly that page. Gating the
+    // watchers by mode hid the user's own saved draft, which no mode was asked
+    // to swallow.
     if (shouldAutoShow) {
       await ensureMounted();
-    } else if (triggerMode === 'auto' && currentOverride !== 'never') {
-      if (pageHasForm) {
-        // Not showing yet, but this may be an SPA that navigates into a real
-        // application form without a reload. Watch for that and re-run the gate.
-        // Once mounted, ensureMounted() swaps in the fill-oriented observer.
-        cleanupObservers = observeFormChanges(
-          ctx,
-          () => {
-            runGate()
-              .then((g) => { if (g.show) return ensureMounted(); })
-              .catch(() => { /* ignore */ });
-          },
-          () => {
-            runGate()
-              .then((g) => {
-                if (g.hasDraft && currentOverride !== 'never') refreshDraftBadge().catch(() => {});
-                if (g.show) return ensureMounted();
-              })
-              .catch(() => { /* ignore */ });
-          },
-          { maxFormChangeFires: 20 },
-        );
-      } else {
-        cleanupLateFormWatcher = watchForLateForm();
-      }
+    } else if (pageHasForm) {
+      // Not showing yet, but this may be an SPA that navigates into a real
+      // application form without a reload. Watch for that and re-run the gate.
+      // Once mounted, ensureMounted() swaps in the fill-oriented observer.
+      cleanupObservers = observeFormChanges(
+        ctx,
+        () => {
+          runGate()
+            .then((g) => { if (g.show) return ensureMounted(); })
+            .catch(() => { /* ignore */ });
+        },
+        () => {
+          runGate()
+            .then((g) => {
+              if (g.hasDraft) refreshDraftBadge().catch(() => {});
+              if (g.show) return ensureMounted();
+            })
+            .catch(() => { /* ignore */ });
+        },
+        { maxFormChangeFires: 20 },
+      );
+    } else {
+      cleanupLateFormWatcher = watchForLateForm();
     }
 
     // ── TRIGGER_FILL listener — always on (even before mount) ──────────────
     const messageListener = (
-      message: { type?: string; save?: 'draft' | 'writeback' | 'memory' },
+      message: { type?: string; save?: 'draft' | 'writeback' | 'memory'; url?: string },
       _sender: chrome.runtime.MessageSender,
       sendResponse: (response: unknown) => void,
     ): true | void => {
@@ -735,11 +743,37 @@ export default defineContentScript({
         })().catch(() => sendResponse({ ok: false }));
         return true;
       }
+      if (message?.type === 'TRIGGER_RESTORE_DRAFT') {
+        // The saved-pages list offers this door now. The badge is not the only
+        // way back into a draft, and it is not the one that waits.
+        (async () => {
+          const url = normalizeUrlForDraft(window.location.href);
+          if (message.url !== url) return { ok: false };
+          const res = await chrome.runtime.sendMessage({ type: 'GET_DRAFT', url });
+          const snapshot = res?.ok ? (res.data as DraftSnapshot | null) : null;
+          if (!snapshot) return { ok: false, msg: t('savedPages.drafts.empty') };
+          // Mount first: the restored values are only half the story, and the
+          // toolbar is where the user continues from here.
+          await ensureMounted();
+          const { restored, missing, elements } = restoreFields(document, snapshot.fields);
+          paintDraftHighlights(elements);
+          return { ok: true, msg: restoredMessage(t, restored, restored + missing) };
+        })().then((r) => sendResponse(r)).catch(() => sendResponse({ ok: false }));
+        return true;
+      }
+      if (message?.type === 'GET_VISIBILITY') {
+        // The popup is explaining a page it cannot see. Handing over the clause
+        // the gate already evaluated keeps one precedence instead of two.
+        runGate()
+          .then((g) => sendResponse({ ok: true, data: { reason: g.reason } }))
+          .catch(() => sendResponse({ ok: false }));
+        return true;
+      }
       if (message?.type === 'TOGGLE_TOOLBAR') {
         // Summoning shows the controls; it does not fill. Filling stays an
         // explicit click, which also makes the command safe to press twice.
         if (mounted) {
-          teardownToolbar({ includeBadge: false });
+          teardownToolbar();
         } else {
           ensureMounted().catch(() => { /* ignore */ });
         }
@@ -777,33 +811,44 @@ function setImportantShadow(el: HTMLElement, shadow: string): void {
   }
 }
 
+/**
+ * Paint the four states onto the page's own fields.
+ *
+ * Colour is the *state* and nothing else — the same four values the result
+ * bubble and the popup bar use, read from `STATUS_HEX`. Where a value came
+ * from (profile, this page's memory, a cross-site answer) is carried as
+ * `data-formpilot-source` instead: it used to be purple and pink rings, which
+ * made two extra states that no surface names and no legend explains.
+ *
+ * `unrecognized` gets no ring at all. Those are the search box, the captcha and
+ * the consent checkbox — inputs that were never ours — and drawing them in the
+ * danger colour made an ordinary page look like it had failed.
+ */
 function applyFieldHighlights(result: FillResult): void {
-  const colors: Record<string, string> = {
-    filled: '0 0 0 2px #4ade80',       // green
-    uncertain: '0 0 0 2px #f59e0b',    // amber
-    unrecognized: '0 0 0 2px #ef4444', // red
-  };
+  const shadowFor = (status: FillStatus): string =>
+    status === 'unrecognized' ? '' : `0 0 0 2px ${STATUS_HEX[status]}`;
+
   for (const item of result.items) {
     if (!item.element || !(item.element instanceof HTMLElement)) continue;
     const el = item.element;
     el.removeAttribute('data-formpilot-status');
-    if (item.source === 'memory' && item.status === 'filled') {
-      setImportantShadow(el, '0 0 0 2px #a855f7'); // purple — per-URL memory
-      el.setAttribute('data-formpilot-status', 'memory');
-    } else if (item.source === 'form' && item.status === 'filled') {
-      setImportantShadow(el, '0 0 0 2px #ec4899'); // pink — cross-URL form entry
-      el.setAttribute('data-formpilot-status', 'form');
-    } else {
-      setImportantShadow(el, colors[item.status] ?? '');
-      el.setAttribute('data-formpilot-status', item.status);
+    el.removeAttribute('data-formpilot-source');
+    setImportantShadow(el, shadowFor(item.status));
+    if (item.status === 'unrecognized') continue;
+    el.setAttribute('data-formpilot-status', item.status);
+    if (item.source === 'memory' || item.source === 'form') {
+      el.setAttribute('data-formpilot-source', item.source);
     }
   }
 }
 
 function paintDraftHighlights(elements: HTMLElement[]): void {
+  // A restored answer is filled — its colour says the state, the source goes in
+  // an attribute. The cyan ring was a fifth state nothing else names.
   for (const el of elements) {
-    setImportantShadow(el, '0 0 0 2px #22d3ee'); // cyan for draft
-    el.setAttribute('data-formpilot-status', 'draft');
+    setImportantShadow(el, `0 0 0 2px ${STATUS_HEX.filled}`);
+    el.setAttribute('data-formpilot-status', 'filled');
+    el.setAttribute('data-formpilot-source', 'draft');
   }
 }
 

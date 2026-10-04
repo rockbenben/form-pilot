@@ -42,15 +42,41 @@ export interface VisibilityInput {
  * site override still wins, so 'always' works before the profile is filled.
  *
  * NOTE: this does NOT govern the draft badge. The badge shows whenever a draft
- * exists and the override is not 'never' — a draft is the user's own unfinished
- * application coming back to find them, not the product advertising itself, and
- * it expires after 30 days.
+ * exists — a draft is the user's own unfinished application coming back to find
+ * them, not the product advertising itself.
  */
+/** Which clause of the precedence decided this page. */
+export type VisibilityReason =
+  | 'site-never'
+  | 'site-always'
+  | 'manual'
+  | 'has-draft'
+  | 'has-memory'
+  | 'profile-empty'
+  | 'few-fields'
+  | 'application-page';
+
+/** The reasons that end with the toolbar on screen. */
+const SHOW_REASONS: VisibilityReason[] = ['site-always', 'has-draft', 'has-memory', 'application-page'];
+
 export function resolveVisibility(input: VisibilityInput): boolean {
-  if (input.override === 'never') return false;
-  if (input.override === 'always') return true;
-  if (input.triggerMode === 'manual') return false;
-  if (input.hasDraft || input.hasMemory) return true;
-  if (!input.profileHasData) return false;
-  return input.resumeFieldCount >= RESUME_FIELD_THRESHOLD;
+  return SHOW_REASONS.includes(visibilityReason(input));
+}
+
+/**
+ * The same decision, as the reason rather than a boolean.
+ *
+ * A boolean is enough for the content script, which simply does not mount. It
+ * is not enough for the popup: someone standing on a page with no toolbar needs
+ * the sentence that explains *this* page, and recomputing the clauses there
+ * would put a second copy of this precedence in the UI.
+ */
+export function visibilityReason(input: VisibilityInput): VisibilityReason {
+  if (input.override === 'never') return 'site-never';
+  if (input.override === 'always') return 'site-always';
+  if (input.triggerMode === 'manual') return 'manual';
+  if (input.hasDraft) return 'has-draft';
+  if (input.hasMemory) return 'has-memory';
+  if (!input.profileHasData) return 'profile-empty';
+  return input.resumeFieldCount >= RESUME_FIELD_THRESHOLD ? 'application-page' : 'few-fields';
 }

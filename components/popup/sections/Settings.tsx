@@ -4,9 +4,6 @@ import { getSettings, updateSettings } from '@/lib/storage/settings-store';
 import { useI18n, LOCALES, type Locale } from '@/lib/i18n';
 import { STATUS_COLORS } from '@/lib/ui/field-status';
 
-const focusRing =
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
-
 /**
  * A titled group of related controls.
  *
@@ -17,7 +14,7 @@ const focusRing =
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="border-t border-line pt-5">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink2 mb-3">
+      <h3 className="fp-caps mb-3">
         {title}
       </h3>
       {children}
@@ -72,7 +69,7 @@ export default function SettingsSection() {
   };
 
   if (!settings) {
-    return <p className="text-sm text-ink2">{t('import.parsing')}</p>;
+    return <p className="text-sm text-ink2">{t('settings.loading')}</p>;
   }
 
   const overrides = Object.entries(settings.siteOverrides);
@@ -103,8 +100,7 @@ export default function SettingsSection() {
               truncated language name in a language picker is exactly the thing
               the endonyms exist to prevent. */}
           <select
-            className={`w-48 bg-sunken border border-line rounded-lg px-2 py-1.5 text-sm
-              text-ink hover:border-line transition-colors ${focusRing}`}
+            className="fp-input w-48"
             value={locale}
             onChange={(e) => setLocale(e.target.value as Locale)}
           >
@@ -137,15 +133,17 @@ export default function SettingsSection() {
                 <input
                   type="radio"
                   name="triggerMode"
-                  className={`mt-0.5 ${focusRing}`}
+                  className="fp-focus mt-0.5"
                   checked={active}
                   onChange={() => handleChange({ triggerMode: mode })}
                 />
                 <span className="text-sm leading-snug">
-                  <span className={active ? 'text-ink' : 'text-ink'}>
+                  <span className={active ? 'text-ink font-medium' : 'text-ink'}>
                     {t(`settings.trigger.${mode}.label`)}
                   </span>
-                  <span className="block text-xs text-ink2 mt-0.5">
+                  {/* The hint sits on the tinted card when selected, and ink2 on
+                      tint measures 4.43:1 in dark — below AA for 12px text. */}
+                  <span className={`block text-xs mt-0.5 ${active ? 'text-ink' : 'text-ink2'}`}>
                     {t(`settings.trigger.${mode}.hint`)}
                   </span>
                 </span>
@@ -153,7 +151,18 @@ export default function SettingsSection() {
             );
           })}
         </div>
-        <p className="text-xs text-ink3 mt-2">{t('settings.trigger.hint')}</p>
+        <p className="text-xs text-ink3 mt-2">
+          {t('settings.trigger.hint').split('chrome://extensions/shortcuts')[0]}
+          <a
+            href="chrome://extensions/shortcuts"
+            target="_blank"
+            rel="noreferrer"
+            className="fp-focus inline-flex min-h-6 items-center rounded px-1 -mx-1 text-link hover:bg-tint hover:underline transition-colors"
+          >
+            chrome://extensions/shortcuts
+          </a>
+          {t('settings.trigger.hint').split('chrome://extensions/shortcuts')[1] ?? ''}
+        </p>
       </Group>
 
       <Group title={t('settings.sites.title')}>
@@ -182,7 +191,7 @@ export default function SettingsSection() {
                 <span className="flex-1" />
                 <button
                   onClick={() => handleRemoveOverride(domain)}
-                  className={`shrink-0 text-xs text-ink2 hover:text-danger transition-colors rounded-lg ${focusRing}`}
+                  className="fp-focus shrink-0 min-h-6 px-2 py-1 rounded-full text-xs text-ink2 hover:text-danger hover:bg-danger-bg transition-colors"
                 >
                   {t('settings.sites.remove')}
                 </button>
@@ -197,7 +206,7 @@ export default function SettingsSection() {
         <label className="flex items-start gap-2.5 cursor-pointer">
           <input
             type="checkbox"
-            className={`mt-0.5 ${focusRing}`}
+            className="fp-focus mt-0.5"
             checked={settings.skipSensitive}
             onChange={(e) => handleChange({ skipSensitive: e.target.checked })}
           />

@@ -5,11 +5,15 @@ interface Props {
   resetKey: string;
   fallbackTitle: string;
   fallbackHint: string;
+  t: (key: string) => string;
+  /** The pane is broken, not the record — a backup is still reachable. */
+  onExport?: () => void;
   children: React.ReactNode;
 }
 
 interface State {
   error: Error | null;
+  copied: boolean;
 }
 
 /**
@@ -27,10 +31,10 @@ interface State {
  * next section the user picks remounts a fresh boundary.
  */
 export default class SectionErrorBoundary extends React.Component<Props, State> {
-  state: State = { error: null };
+  state: State = { error: null, copied: false };
 
   static getDerivedStateFromError(error: Error): State {
-    return { error };
+    return { error, copied: false };
   }
 
   componentDidUpdate(prev: Props) {
@@ -43,15 +47,53 @@ export default class SectionErrorBoundary extends React.Component<Props, State> 
     console.error('Section crashed:', error, info.componentStack);
   }
 
+  private copyDiagnosis = async () => {
+    const { error } = this.state;
+    if (!error) return;
+    try {
+      await navigator.clipboard.writeText(`${error.message}\n${error.stack ?? ''}`);
+      this.setState({ copied: true });
+    } catch {
+      // A clipboard that refuses is not worth an error state of its own: the
+      // details below are selectable text either way.
+    }
+  };
+
   render() {
-    if (!this.state.error) return this.props.children;
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    const { t } = this.props;
     return (
       <div className="rounded-lg border border-danger-line bg-danger-bg px-4 py-3">
         <p className="text-sm font-medium text-danger">{this.props.fallbackTitle}</p>
         <p className="mt-1 text-xs text-danger leading-relaxed">{this.props.fallbackHint}</p>
-        <pre className="mt-2 overflow-x-auto text-[11px] text-danger whitespace-pre-wrap">
-          {this.state.error.message}
-        </pre>
+        {/* The raw exception used to sit in the same paragraph, aimed at whoever
+            would debug it. Here it is one click away from useful and folded out
+            of the way of everyone else. */}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={this.copyDiagnosis}
+            className="fp-focus rounded-full border border-line bg-canvas px-3 py-1 text-xs text-ink hover:bg-fill transition-colors"
+          >
+            {this.state.copied ? t('section.error.copied') : t('section.error.copy')}
+          </button>
+          {this.props.onExport && (
+            <button
+              type="button"
+              onClick={this.props.onExport}
+              className="fp-focus rounded-full border border-line bg-canvas px-3 py-1 text-xs text-ink hover:bg-fill transition-colors"
+            >
+              {t('status.export')}
+            </button>
+          )}
+        </div>
+        <details className="mt-2">
+          <summary className="cursor-pointer text-[11px] text-danger">{t('section.error.details')}</summary>
+          <pre className="mt-1 overflow-x-auto text-[11px] text-danger whitespace-pre-wrap">
+            {error.message}
+          </pre>
+        </details>
       </div>
     );
   }
