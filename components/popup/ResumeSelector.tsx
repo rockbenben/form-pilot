@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { EditIcon } from '@/lib/ui/icons';
+import { EditIcon, CloseIcon, PlusIcon } from '@/lib/ui/icons';
+import Dialog, { DialogActions } from './Dialog';
 import type { Resume } from '@/lib/storage/types';
 import { useI18n } from '@/lib/i18n';
 import { successorAfterDelete } from '@/lib/storage/resume-store';
@@ -63,14 +64,17 @@ export default function ResumeSelector({
   }
 
   return (
-    <div className="flex items-center gap-1 px-3 py-2 border-b border-line bg-canvas overflow-x-auto shrink-0">
+    // The strip used to carry its own border-b while sitting inside a header that
+    // already had one, and its chips wrapped into a second row — two baselines and
+    // a two-row header for what is one line of controls.
+    <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
       {resumes.map((r) => {
         const isActive = activeId === r.meta.id;
         const isEditing = editingId === r.meta.id;
         return (
           <div
             key={r.meta.id}
-            className={`flex items-center gap-0.5 rounded-lg whitespace-nowrap transition-colors
+            className={`flex items-center gap-0.5 rounded-full h-7 whitespace-nowrap transition-colors
               ${isActive
                 ? 'bg-primary-hover text-on-primary'
                 : 'bg-fill text-ink2 hover:bg-fill-hover hover:text-ink'
@@ -96,25 +100,27 @@ export default function ResumeSelector({
                   onClick={() => onSelect(r.meta.id)}
                   onDoubleClick={() => beginRename(r)}
                   title={t('resume.hint')}
-                  className="px-3 py-1 text-xs"
+                  className="fp-focus px-3 h-7 text-xs"
                 >
                   {r.meta.name || t('resume.default')}
                 </button>
                 <button
                   onClick={(e) => { e.stopPropagation(); beginRename(r); }}
                   title={t('resume.rename')}
-                  className={`pe-1 text-[10px] leading-none transition-opacity
-                    ${isActive ? 'text-on-primary opacity-70 hover:opacity-100' : 'text-ink2 opacity-50 hover:opacity-100'}`}
+                  aria-label={`${t('resume.rename')}：${r.meta.name || t('resume.default')}`}
+                  className={`fp-focus w-7 h-7 inline-flex items-center justify-center transition-opacity
+                    ${isActive ? 'text-on-primary opacity-80 hover:opacity-100' : 'text-ink2 hover:text-ink hover:bg-fill'}`}
                 >
-                  <EditIcon size={12} />
+                  <EditIcon size={14} />
                 </button>
                 <button
                   onClick={(e) => { e.stopPropagation(); setPendingDelete(r); }}
-                  className={`pe-2 ps-0.5 text-xs leading-none transition-opacity opacity-60 hover:opacity-100
-                    ${isActive ? 'text-on-primary' : 'text-ink2'}`}
+                  aria-label={`${t('resume.delete')}：${r.meta.name || t('resume.default')}`}
+                  className={`fp-focus w-7 h-7 inline-flex items-center justify-center me-1 transition-opacity
+                    ${isActive ? 'text-on-primary opacity-80 hover:opacity-100' : 'text-ink2 hover:text-danger hover:bg-danger-bg'}`}
                   title={t('resume.delete')}
                 >
-                  ×
+                  <CloseIcon size={14} />
                 </button>
               </>
             )}
@@ -123,9 +129,9 @@ export default function ResumeSelector({
       })}
       <button
         onClick={onCreate}
-        className="px-3 py-1 text-xs rounded-lg bg-fill text-ink2 hover:bg-fill-hover hover:text-link whitespace-nowrap transition-colors"
+        className="fp-focus px-3 h-7 text-xs rounded-full bg-fill text-ink2 hover:bg-fill-hover hover:text-link whitespace-nowrap transition-colors inline-flex items-center"
       >
-        {t('resume.new')}
+        <PlusIcon size={13} />{t('resume.new')}
       </button>
 
       {pendingDelete && (
@@ -162,32 +168,14 @@ function DeleteDialog({
   onConfirm: () => void;
 }) {
   const { t } = useI18n();
-  const confirmRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    confirmRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel]);
-
   const { filled } = countFields(resume);
   const name = resume.meta.name || t('resume.default');
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
-      onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="w-80 rounded-lg border border-line bg-sunken shadow-xl overflow-hidden"
-      >
-        <div className="px-4 py-3 border-b border-line">
-          <h2 className="text-sm font-semibold text-ink">{t('resume.delete.title')}</h2>
-        </div>
-        <div className="px-4 py-3 space-y-2 text-xs leading-relaxed text-ink">
+    <Dialog
+      title={t('resume.delete.title')}
+      body={(
+        <>
           <p>{t('resume.delete.body', { name, filled })}</p>
           {successor ? (
             <p className="text-ink2">
@@ -196,25 +184,17 @@ function DeleteDialog({
           ) : (
             <p className="text-warning">{t('resume.delete.last')}</p>
           )}
-        </div>
-        <div className="px-4 py-3 flex justify-end gap-2 border-t border-line">
-          <button
-            onClick={onCancel}
-            className="px-3 py-1.5 rounded-lg text-xs text-ink hover:bg-fill transition-colors
-              focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            {t('resume.delete.cancel')}
-          </button>
-          <button
-            ref={confirmRef}
-            onClick={onConfirm}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-danger text-on-primary hover:bg-danger
-              transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
-          >
-            {t('resume.delete.confirmBtn')}
-          </button>
-        </div>
-      </div>
-    </div>
+        </>
+      )}
+      onClose={onCancel}
+      footer={(
+        <DialogActions
+          cancelLabel={t('resume.delete.cancel')}
+          confirmLabel={t('resume.delete.confirmBtn')}
+          onCancel={onCancel}
+          onConfirm={onConfirm}
+        />
+      )}
+    />
   );
 }

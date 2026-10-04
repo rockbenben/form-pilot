@@ -1,5 +1,5 @@
 import './style.css';
-import { BoltIcon, SettingsIcon } from '@/lib/ui/icons';
+import { BoltIcon } from '@/lib/ui/icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { Resume, ResumePatch } from '@/lib/storage/types';
 import { I18nContext, useI18nProvider } from '@/lib/i18n';
@@ -21,6 +21,7 @@ import ResumeSelector from '@/components/popup/ResumeSelector';
 import StatusBar from '@/components/popup/StatusBar';
 import ImportDialog from '@/components/popup/ImportDialog';
 import SectionErrorBoundary from '@/components/popup/SectionErrorBoundary';
+import PageHeading from '@/components/popup/PageHeading';
 
 import BasicInfoSection from '@/components/popup/sections/BasicInfo';
 import EducationSection from '@/components/popup/sections/Education';
@@ -256,6 +257,19 @@ export default function App() {
     }
   }, [activeId, resumes]);
 
+  // Settings draws its own heading because its title row also carries the save
+  // indicator; every other pane had no heading in the content area at all.
+  const SECTION_TITLES: Partial<Record<SectionId, string>> = {
+    basic: 'basic.title',
+    education: 'education.title',
+    work: 'work.title',
+    projects: 'projects.title',
+    skills: 'skills.title',
+    jobPreference: 'jobPref.title',
+    custom: 'custom.title',
+    savedPages: 'nav.savedPages',
+  };
+
   // ─── Render section content ───────────────────────────────────────────────
 
   function renderContent() {
@@ -348,7 +362,6 @@ export default function App() {
       <div className="shrink-0 border-b border-line bg-canvas">
         <div className="max-w-5xl mx-auto px-6 py-3 flex items-center gap-4">
           <span className="inline-flex items-center gap-1.5 text-base font-bold text-link"><BoltIcon size={16} />{i18n.t('app.name')}</span>
-          <span className="text-sm text-ink2 hidden sm:inline">{i18n.t('app.subtitle')}</span>
           <div className="flex-1" />
           {/* Save indicator */}
           {saveStatus === 'saving' && <span className="text-xs text-ink2">{i18n.t('status.saving')}</span>}
@@ -364,19 +377,6 @@ export default function App() {
               onRename={handleRenameResume}
             />
           </div>
-          {/* Settings — always reachable from the header */}
-          <button
-            onClick={() => setSection('settings')}
-            title={i18n.t('nav.settings')}
-            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1
-              ${section === 'settings'
-                ? 'bg-tint text-link'
-                : 'bg-fill hover:bg-fill-hover text-ink'
-              }`}
-          >
-            <SettingsIcon size={15} />
-            <span className="hidden sm:inline">{i18n.t('nav.settings')}</span>
-          </button>
         </div>
       </div>
 
@@ -394,10 +394,23 @@ export default function App() {
               {/* Scoped to the content area so a section that throws leaves the
                   sidebar standing. It used to take the whole tree down: black
                   page, no nav, no way back to a section that still worked. */}
+              {/* Only panes that do not already print their own title get the
+                  shared heading. Settings draws its own because its title row
+                  also carries the save indicator. Falling back to `app.name`
+                  here put the *brand* in an h2 above 设置's h2 — two headings
+                  per pane, one of them saying nothing about the page. */}
+              {SECTION_TITLES[section] && (
+                <PageHeading
+                  title={i18n.t(SECTION_TITLES[section]!)}
+                  hint={section === 'custom' ? i18n.t('custom.description') : undefined}
+                />
+              )}
               <SectionErrorBoundary
                 resetKey={section}
                 fallbackTitle={i18n.t('section.error.title')}
                 fallbackHint={i18n.t('section.error.hint')}
+                t={i18n.t}
+                onExport={handleExport}
               >
                 {renderContent()}
               </SectionErrorBoundary>
@@ -419,10 +432,9 @@ export default function App() {
       {showImport && (
         <ImportDialog
           onClose={() => setShowImport(false)}
-          onImported={async () => {
-            setShowImport(false);
-            await loadResumes();
-          }}
+          // Refresh the list but keep the dialog open: it shows what was read
+          // in, and closing it here made that line impossible to ever see.
+          onImported={async () => { await loadResumes(); }}
         />
       )}
     </div>

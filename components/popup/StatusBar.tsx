@@ -20,7 +20,7 @@ export default function StatusBar({ resume, onImport, onExport }: StatusBarProps
         <div className="flex gap-2">
           <button
             onClick={onImport}
-            className="px-2 py-1 text-xs bg-fill text-ink2 rounded-lg hover:bg-fill-hover hover:text-ink transition-colors"
+            className="fp-focus px-2 py-1 text-xs bg-fill text-ink2 rounded-lg hover:bg-fill-hover hover:text-ink transition-colors"
           >
             {t('status.import')}
           </button>
@@ -49,14 +49,15 @@ export default function StatusBar({ resume, onImport, onExport }: StatusBarProps
             ),
           )}
         </div>
-        <span className="flex items-baseline gap-1 text-xs shrink-0 whitespace-nowrap">
-          <span className="font-semibold tabular-nums" style={{ color: STATUS_COLORS.filled }}>{filled}</span>
+        {/* The denominator stays on screen even at 100%: 「21 已填」 alone leaves the
+            reader wondering 21 out of what — the one question a completion bar exists
+            to answer. (JSX needs a block comment here; a // line renders as text.) */}
+        <span className="flex items-baseline gap-1 text-xs shrink-0 whitespace-nowrap tabular-nums">
+          <span className="font-semibold" style={{ color: STATUS_COLORS.filled }}>{filled}</span>
+          <span className="text-ink2">/ {total}</span>
           <span className="text-ink2">{t('popup.stat.filled')}</span>
           {missing > 0 && (
-            <>
-              <span className="ms-1.5 font-semibold tabular-nums" style={{ color: STATUS_COLORS.empty }}>{missing}</span>
-              <span className="text-ink2">{t('popup.stat.missing')}</span>
-            </>
+            <span className="ms-1.5 text-ink2">· {missing} {t('popup.stat.missing')}</span>
           )}
         </span>
       </div>

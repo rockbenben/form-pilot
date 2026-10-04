@@ -1,6 +1,6 @@
 import React from 'react';
 import type { EducationEntry } from '@/lib/storage/types';
-import { FormField, TagListField, EndDateField } from '../FormField';
+import { FormField, MonthField, TagListField, EndDateField } from '../FormField';
 import ArraySection from '../ArraySection';
 import { useI18n } from '@/lib/i18n';
 
@@ -56,11 +56,6 @@ export default function EducationSection({ data, onChange }: EducationProps) {
               placeholder="Peking University"
             />
             <FormField
-              label={t('education.degree')}
-              value={item.degree}
-              onChange={(v) => patch({ degree: v })}
-            />
-            <FormField
               label={t('education.major')}
               value={item.major}
               onChange={(v) => patch({ major: v })}
@@ -71,6 +66,11 @@ export default function EducationSection({ data, onChange }: EducationProps) {
               value={item.majorEn}
               onChange={(v) => patch({ majorEn: v })}
               placeholder="Computer Science"
+            />
+            <FormField
+              label={t('education.degree')}
+              value={item.degree}
+              onChange={(v) => patch({ degree: v })}
             />
             <div className="flex gap-2">
               <div className="flex-1">
@@ -90,11 +90,10 @@ export default function EducationSection({ data, onChange }: EducationProps) {
                 />
               </div>
             </div>
-            <FormField
+            <MonthField
               label={t('education.startDate')}
               value={item.startDate}
               onChange={(v) => patch({ startDate: v })}
-              type="month"
             />
             <EndDateField
               label={t('education.endDate')}

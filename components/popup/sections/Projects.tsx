@@ -1,6 +1,6 @@
 import React from 'react';
 import type { ProjectEntry } from '@/lib/storage/types';
-import { FormField, TagListField, EndDateField } from '../FormField';
+import { FormField, MonthField, TagListField, EndDateField } from '../FormField';
 import ArraySection from '../ArraySection';
 import { useI18n } from '@/lib/i18n';
 
@@ -50,11 +50,10 @@ export default function ProjectsSection({ data, onChange }: ProjectsProps) {
               value={item.role}
               onChange={(v) => patch({ role: v })}
             />
-            <FormField
+            <MonthField
               label={t('projects.startDate')}
               value={item.startDate}
               onChange={(v) => patch({ startDate: v })}
-              type="month"
             />
             <EndDateField
               label={t('projects.endDate')}

@@ -3,6 +3,7 @@ import type { BasicInfo } from '@/lib/storage/types';
 import { FormField, TagListField, FieldGroup } from '../FormField';
 import CandidateListField from '../CandidateListField';
 import { useI18n } from '@/lib/i18n';
+import { enumSuggestions } from '@/lib/ui/enum-suggestions';
 
 interface BasicInfoProps {
   data: BasicInfo;
@@ -18,7 +19,7 @@ interface BasicInfoProps {
 }
 
 export default function BasicInfoSection({ data, onChange, flushPendingSave, refreshFromStorage }: BasicInfoProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [profileDomainPrefs, setProfileDomainPrefs] = useState<Record<string, Record<string, string>>>({});
 
   const refreshPrefs = useCallback(async () => {
@@ -136,6 +137,7 @@ export default function BasicInfoSection({ data, onChange, flushPendingSave, ref
           label={t('basic.gender')}
           value={data.gender}
           onChange={(v) => onChange({ gender: v })}
+          suggestions={enumSuggestions('basic.gender', locale)}
         />
         <FormField
           label={t('basic.birthday')}
@@ -152,11 +154,13 @@ export default function BasicInfoSection({ data, onChange, flushPendingSave, ref
           label={t('basic.ethnicity')}
           value={data.ethnicity}
           onChange={(v) => onChange({ ethnicity: v })}
+          suggestions={enumSuggestions('basic.ethnicity', locale)}
         />
         <FormField
           label={t('basic.politicalStatus')}
           value={data.politicalStatus}
           onChange={(v) => onChange({ politicalStatus: v })}
+          suggestions={enumSuggestions('basic.politicalStatus', locale)}
         />
         <FormField
           label={t('basic.location')}
@@ -179,6 +183,7 @@ export default function BasicInfoSection({ data, onChange, flushPendingSave, ref
           value={data.jobStatus}
           onChange={(v) => onChange({ jobStatus: v })}
           placeholder={t('basic.jobStatus.placeholder')}
+          suggestions={enumSuggestions('basic.jobStatus', locale)}
         />
         <FormField
           label={t('basic.currentSalary')}

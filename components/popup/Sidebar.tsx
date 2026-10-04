@@ -40,7 +40,7 @@ export default function Sidebar({ active, onChange, className }: SidebarProps) {
           <button
             key={item.id}
             onClick={() => onChange(item.id)}
-            className={`w-full text-start px-4 py-2 text-sm rounded-none transition-colors
+            className={`fp-focus w-full text-start px-4 py-2 text-sm rounded-none transition-colors
               ${active === item.id
                 ? 'bg-tint text-link border-e-2 border-primary'
                 : 'text-ink2 hover:bg-fill hover:text-ink'
@@ -53,7 +53,7 @@ export default function Sidebar({ active, onChange, className }: SidebarProps) {
       <div className="border-t border-line">
         <button
           onClick={() => onChange('settings')}
-          className={`w-full text-start px-4 py-2 text-sm rounded-none transition-colors
+          className={`fp-focus w-full text-start px-4 py-2 text-sm rounded-none transition-colors
             ${active === 'settings'
               ? 'bg-tint text-link border-e-2 border-primary'
               : 'text-ink2 hover:bg-fill hover:text-ink'

@@ -1,6 +1,6 @@
 import React from 'react';
 import type { WorkEntry } from '@/lib/storage/types';
-import { FormField, EndDateField } from '../FormField';
+import { FormField, MonthField, EndDateField } from '../FormField';
 import ArraySection from '../ArraySection';
 import { useI18n } from '@/lib/i18n';
 
@@ -76,11 +76,10 @@ export default function WorkSection({ data, onChange }: WorkProps) {
               value={item.location}
               onChange={(v) => patch({ location: v })}
             />
-            <FormField
+            <MonthField
               label={t('work.startDate')}
               value={item.startDate}
               onChange={(v) => patch({ startDate: v })}
-              type="month"
             />
             <EndDateField
               label={t('work.endDate')}
