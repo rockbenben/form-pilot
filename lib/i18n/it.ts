@@ -114,6 +114,7 @@ export const it = {
   'import.success.json': 'JSON importato',
   'import.success.resume': 'Profilo importato. Controlla e completa i campi mancanti.',
   'import.error.format': 'Solo formati PDF e DOCX',
+  'import.error.json': 'Non sembra un backup di FormPilot o il file è danneggiato. Scegli un file JSON esportato da questa estensione.',
   'import.error.legacyDoc':
     'È un file .doc precedente al 2007, che i browser non riescono a leggere. Salvalo come .docx o esportalo in PDF e riprova.',
   'import.parsing': 'Analisi...',
@@ -196,6 +197,7 @@ export const it = {
   'nav.savedPages': 'Pagine salvate',
   'savedPages.drafts.title': 'Bozze',
   'savedPages.drafts.empty': 'Nessuna bozza',
+  'savedPages.drafts.ttl': 'Le bozze vengono rimosse automaticamente 30 giorni dopo il salvataggio.',
   'savedPages.memory.title': 'Memoria delle pagine',
   'savedPages.memory.empty': 'Nessuna memoria salvata',
   'savedPages.form.title': 'Registri dei moduli',

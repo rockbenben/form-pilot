@@ -127,6 +127,7 @@ export const zh_CN = {
   'import.success.json': 'JSON 导入成功',
   'import.success.resume': '资料导入成功，请检查并补充信息',
   'import.error.format': '仅支持 PDF 和 Word 格式',
+  'import.error.json': '这不是 FormPilot 导出的备份文件，或文件已损坏。请重新选择从本扩展导出的 JSON 文件。',
   'import.error.legacyDoc': '这是 Word 97–2003 的 .doc 格式，浏览器读不了。请在 Word 里另存为 .docx 或导出 PDF，再试一次。',
   'import.parsing': '正在解析...',
 
@@ -213,6 +214,7 @@ export const zh_CN = {
   'nav.savedPages': '已保存页面',
   'savedPages.drafts.title': '草稿',
   'savedPages.drafts.empty': '暂无草稿',
+  'savedPages.drafts.ttl': '草稿保存 30 天后会自动清理。',
   'savedPages.memory.title': '页面记忆',
   'savedPages.memory.empty': '暂无页面记忆',
   'savedPages.form.title': '表单记录',

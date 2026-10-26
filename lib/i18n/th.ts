@@ -114,6 +114,7 @@ export const th = {
   'import.success.json': 'นำเข้า JSON สำเร็จ',
   'import.success.resume': 'นำเข้าโปรไฟล์แล้ว กรุณาตรวจสอบและกรอกฟิลด์ที่ยังขาด',
   'import.error.format': 'รองรับเฉพาะรูปแบบ PDF และ DOCX',
+  'import.error.json': 'ดูเหมือนไม่ใช่ไฟล์สำรองของ FormPilot หรือไฟล์เสียหาย โปรดเลือกไฟล์ JSON ที่ส่งออกจากส่วนขยายนี้',
   'import.error.legacyDoc':
     'นี่คือไฟล์ .doc ที่เก่ากว่าปี 2007 ซึ่งเบราว์เซอร์อ่านไม่ได้ กรุณาบันทึกใหม่เป็น .docx หรือส่งออกเป็น PDF แล้วลองอีกครั้ง',
   'import.parsing': 'กำลังอ่านไฟล์...',
@@ -196,6 +197,7 @@ export const th = {
   'nav.savedPages': 'หน้าที่บันทึกไว้',
   'savedPages.drafts.title': 'ฉบับร่าง',
   'savedPages.drafts.empty': 'ไม่มีฉบับร่าง',
+  'savedPages.drafts.ttl': 'ฉบับร่างจะถูกลบอัตโนมัติ 30 วันหลังบันทึก',
   'savedPages.memory.title': 'ความจำหน้าเว็บ',
   'savedPages.memory.empty': 'ไม่มีความจำที่บันทึกไว้',
   'savedPages.form.title': 'บันทึกฟอร์ม',

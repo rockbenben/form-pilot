@@ -114,6 +114,7 @@ export const de = {
   'import.success.json': 'JSON erfolgreich importiert',
   'import.success.resume': 'Profil importiert. Bitte prüfe und ergänze fehlende Felder.',
   'import.error.format': 'Nur PDF und DOCX werden unterstützt',
+  'import.error.json': 'Das sieht nicht nach einer FormPilot-Sicherung aus, oder die Datei ist beschädigt. Wähle eine von dieser Erweiterung exportierte JSON-Datei.',
   'import.error.legacyDoc':
     'Das ist eine .doc-Datei von vor 2007, die Browser nicht lesen können. Speichere sie als .docx oder exportiere ein PDF und versuche es erneut.',
   'import.parsing': 'Wird analysiert...',
@@ -196,6 +197,7 @@ export const de = {
   'nav.savedPages': 'Gespeicherte Seiten',
   'savedPages.drafts.title': 'Entwürfe',
   'savedPages.drafts.empty': 'Keine Entwürfe',
+  'savedPages.drafts.ttl': 'Entwürfe werden 30 Tage nach dem Speichern automatisch gelöscht.',
   'savedPages.memory.title': 'Seitengedächtnis',
   'savedPages.memory.empty': 'Kein gespeichertes Gedächtnis',
   'savedPages.form.title': 'Formulareinträge',

@@ -114,6 +114,7 @@ export const zh_TW = {
   'import.success.json': 'JSON 匯入成功',
   'import.success.resume': '履歷已匯入，請檢查並補齊缺少的欄位。',
   'import.error.format': '只支援 PDF 與 DOCX 格式',
+  'import.error.json': '這不是 FormPilot 匯出的備份檔，或檔案已損壞。請重新選擇從本擴充功能匯出的 JSON 檔案。',
   'import.error.legacyDoc': '這是 Word 97–2003 的 .doc 格式，瀏覽器讀不了。請在 Word 裡另存為 .docx 或匯出 PDF，再試一次。',
   'import.parsing': '解析中...',
 
@@ -195,6 +196,7 @@ export const zh_TW = {
   'nav.savedPages': '已儲存頁面',
   'savedPages.drafts.title': '草稿',
   'savedPages.drafts.empty': '沒有草稿',
+  'savedPages.drafts.ttl': '草稿儲存 30 天後會自動清理。',
   'savedPages.memory.title': '頁面記憶',
   'savedPages.memory.empty': '沒有頁面記憶',
   'savedPages.form.title': '表單紀錄',

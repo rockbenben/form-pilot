@@ -114,6 +114,7 @@ export const tr = {
   'import.success.json': 'JSON başarıyla içe aktarıldı',
   'import.success.resume': 'Profil içe aktarıldı. Lütfen kontrol et ve eksik alanları tamamla.',
   'import.error.format': 'Yalnızca PDF ve DOCX formatları desteklenir',
+  'import.error.json': 'Bu, FormPilot yedeği gibi görünmüyor veya dosya bozuk. Bu uzantıdan dışa aktarılmış bir JSON dosyası seçin.',
   'import.error.legacyDoc':
     'Bu, 2007 öncesi bir .doc dosyası; tarayıcılar okuyamaz. .docx olarak kaydet veya PDF olarak dışa aktarıp tekrar dene.',
   'import.parsing': 'Ayrıştırılıyor...',
@@ -196,6 +197,7 @@ export const tr = {
   'nav.savedPages': 'Kayıtlı sayfalar',
   'savedPages.drafts.title': 'Taslaklar',
   'savedPages.drafts.empty': 'Taslak yok',
+  'savedPages.drafts.ttl': 'Taslaklar kaydedildikten 30 gün sonra otomatik olarak silinir.',
   'savedPages.memory.title': 'Sayfa belleği',
   'savedPages.memory.empty': 'Kayıtlı bellek yok',
   'savedPages.form.title': 'Form kayıtları',

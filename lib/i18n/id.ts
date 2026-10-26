@@ -114,6 +114,7 @@ export const id = {
   'import.success.json': 'JSON berhasil diimpor',
   'import.success.resume': 'Profil diimpor. Silakan periksa dan lengkapi kolom yang kosong.',
   'import.error.format': 'Hanya format PDF dan DOCX yang didukung',
+  'import.error.json': 'Ini bukan cadangan FormPilot, atau file rusak. Pilih file JSON yang diekspor dari ekstensi ini.',
   'import.error.legacyDoc':
     'Itu berkas .doc sebelum 2007 yang tidak bisa dibaca browser. Simpan ulang sebagai .docx atau ekspor ke PDF lalu coba lagi.',
   'import.parsing': 'Mengurai...',
@@ -196,6 +197,7 @@ export const id = {
   'nav.savedPages': 'Halaman Tersimpan',
   'savedPages.drafts.title': 'Draf',
   'savedPages.drafts.empty': 'Tidak ada draf',
+  'savedPages.drafts.ttl': 'Draf dihapus otomatis 30 hari setelah disimpan.',
   'savedPages.memory.title': 'Memori Halaman',
   'savedPages.memory.empty': 'Tidak ada memori tersimpan',
   'savedPages.form.title': 'Riwayat Formulir',

@@ -114,6 +114,7 @@ export const vi = {
   'import.success.json': 'Đã nhập JSON thành công',
   'import.success.resume': 'Đã nhập hồ sơ. Vui lòng kiểm tra và bổ sung các mục còn thiếu.',
   'import.error.format': 'Chỉ hỗ trợ định dạng PDF và DOCX',
+  'import.error.json': 'Đây không giống bản sao lưu FormPilot hoặc tệp đã hỏng. Hãy chọn tệp JSON được xuất từ tiện ích này.',
   'import.error.legacyDoc':
     'Đây là tệp .doc trước 2007, trình duyệt không đọc được. Hãy lưu lại thành .docx hoặc xuất PDF rồi thử lại.',
   'import.parsing': 'Đang phân tích...',
@@ -196,6 +197,7 @@ export const vi = {
   'nav.savedPages': 'Trang đã lưu',
   'savedPages.drafts.title': 'Bản nháp',
   'savedPages.drafts.empty': 'Không có bản nháp',
+  'savedPages.drafts.ttl': 'Bản nháp sẽ tự động bị xóa sau 30 ngày kể từ khi lưu.',
   'savedPages.memory.title': 'Bộ nhớ trang',
   'savedPages.memory.empty': 'Chưa có bộ nhớ',
   'savedPages.form.title': 'Bản ghi biểu mẫu',

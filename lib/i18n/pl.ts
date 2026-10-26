@@ -114,6 +114,7 @@ export const pl = {
   'import.success.json': 'Zaimportowano JSON',
   'import.success.resume': 'Profil zaimportowany. Sprawdź i uzupełnij brakujące pola.',
   'import.error.format': 'Obsługiwane są tylko formaty PDF i DOCX',
+  'import.error.json': 'To nie wygląda na kopię zapasową FormPilot lub plik jest uszkodzony. Wybierz plik JSON wyeksportowany przez to rozszerzenie.',
   'import.error.legacyDoc':
     'To plik .doc sprzed 2007 r., którego przeglądarki nie odczytają. Zapisz go jako .docx lub wyeksportuj PDF i spróbuj ponownie.',
   'import.parsing': 'Analizowanie...',
@@ -196,6 +197,7 @@ export const pl = {
   'nav.savedPages': 'Zapisane strony',
   'savedPages.drafts.title': 'Szkice',
   'savedPages.drafts.empty': 'Brak szkiców',
+  'savedPages.drafts.ttl': 'Wersje robocze są automatycznie usuwane 30 dni po zapisaniu.',
   'savedPages.memory.title': 'Pamięć stron',
   'savedPages.memory.empty': 'Brak zapisanej pamięci',
   'savedPages.form.title': 'Zapisy formularzy',

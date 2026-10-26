@@ -114,6 +114,7 @@ export const ar = {
   'import.success.json': 'تم استيراد JSON بنجاح',
   'import.success.resume': 'تم استيراد الملف الشخصي. يرجى المراجعة وإكمال الحقول الناقصة.',
   'import.error.format': 'الصيغ المدعومة هي PDF و DOCX فقط',
+  'import.error.json': 'لا يبدو هذا نسخة احتياطية من FormPilot أو أن الملف تالف. اختر ملف JSON صادرًا من هذه الإضافة.',
   'import.error.legacyDoc':
     'هذا ملف .doc من إصدار ما قبل 2007 ولا تستطيع المتصفحات قراءته. أعد حفظه بصيغة .docx أو صدّره بصيغة PDF ثم حاول مرة أخرى.',
   'import.parsing': 'جارٍ التحليل...',
@@ -196,6 +197,7 @@ export const ar = {
   'nav.savedPages': 'الصفحات المحفوظة',
   'savedPages.drafts.title': 'المسودات',
   'savedPages.drafts.empty': 'لا توجد مسودات',
+  'savedPages.drafts.ttl': 'تُحذف المسودات تلقائيًا بعد 30 يومًا من حفظها.',
   'savedPages.memory.title': 'ذاكرة الصفحات',
   'savedPages.memory.empty': 'لا توجد ذاكرة محفوظة',
   'savedPages.form.title': 'سجلات النماذج',

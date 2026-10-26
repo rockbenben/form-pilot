@@ -114,6 +114,7 @@ export const hi = {
   'import.success.json': 'JSON सफलतापूर्वक इम्पोर्ट हो गया',
   'import.success.resume': 'प्रोफ़ाइल इम्पोर्ट हो गई। कृपया जाँचें और छूटे हुए फ़ील्ड भरें।',
   'import.error.format': 'केवल PDF और DOCX फ़ॉर्मैट समर्थित हैं',
+  'import.error.json': 'यह FormPilot बैकअप नहीं लगता या फ़ाइल खराब है। इस एक्सटेंशन से निर्यात की गई JSON फ़ाइल चुनें।',
   'import.error.legacyDoc':
     'यह 2007 से पुरानी .doc फ़ाइल है, जिसे ब्राउज़र नहीं पढ़ सकते। इसे .docx के रूप में दोबारा सेव करें या PDF एक्सपोर्ट करके फिर कोशिश करें।',
   'import.parsing': 'पढ़ा जा रहा है...',
@@ -196,6 +197,7 @@ export const hi = {
   'nav.savedPages': 'सेव किए पेज',
   'savedPages.drafts.title': 'ड्राफ़्ट',
   'savedPages.drafts.empty': 'कोई ड्राफ़्ट नहीं',
+  'savedPages.drafts.ttl': 'ड्राफ़्ट सहेजने के 30 दिन बाद अपने आप हटा दिए जाते हैं।',
   'savedPages.memory.title': 'पेज मेमोरी',
   'savedPages.memory.empty': 'कोई सेव की मेमोरी नहीं',
   'savedPages.form.title': 'फ़ॉर्म रिकॉर्ड',

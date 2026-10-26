@@ -114,6 +114,7 @@ export const ko = {
   'import.success.json': 'JSON을 가져왔습니다',
   'import.success.resume': '프로필을 가져왔습니다. 내용을 확인하고 빠진 항목을 채워 주세요.',
   'import.error.format': 'PDF와 DOCX 형식만 지원합니다',
+  'import.error.json': 'FormPilot에서 내보낸 백업이 아니거나 파일이 손상되었습니다. 이 확장 프로그램에서 내보낸 JSON 파일을 다시 선택하세요.',
   'import.error.legacyDoc':
     '2007년 이전 .doc 파일은 브라우저에서 읽을 수 없습니다. Word에서 .docx로 다시 저장하거나 PDF로 내보낸 뒤 다시 시도하세요.',
   'import.parsing': '분석 중...',
@@ -196,6 +197,7 @@ export const ko = {
   'nav.savedPages': '저장된 페이지',
   'savedPages.drafts.title': '임시 저장',
   'savedPages.drafts.empty': '임시 저장 없음',
+  'savedPages.drafts.ttl': '초안은 저장 후 30일이 지나면 자동으로 삭제됩니다.',
   'savedPages.memory.title': '페이지 기억',
   'savedPages.memory.empty': '기억 없음',
   'savedPages.form.title': '양식 기록',

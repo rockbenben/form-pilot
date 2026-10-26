@@ -114,6 +114,7 @@ export const pt_BR = {
   'import.success.json': 'JSON importado com sucesso',
   'import.success.resume': 'Perfil importado. Revise e complete os campos que faltam.',
   'import.error.format': 'Só há suporte para PDF e DOCX',
+  'import.error.json': 'Isto não parece um backup do FormPilot ou o arquivo está corrompido. Escolha um arquivo JSON exportado por esta extensão.',
   'import.error.legacyDoc':
     'Esse é um .doc anterior a 2007, que os navegadores não conseguem ler. Salve como .docx ou exporte em PDF e tente de novo.',
   'import.parsing': 'Analisando...',
@@ -196,6 +197,7 @@ export const pt_BR = {
   'nav.savedPages': 'Páginas salvas',
   'savedPages.drafts.title': 'Rascunhos',
   'savedPages.drafts.empty': 'Sem rascunhos',
+  'savedPages.drafts.ttl': 'Os rascunhos são removidos automaticamente 30 dias após serem salvos.',
   'savedPages.memory.title': 'Memória de páginas',
   'savedPages.memory.empty': 'Sem memória salva',
   'savedPages.form.title': 'Registros de formulários',

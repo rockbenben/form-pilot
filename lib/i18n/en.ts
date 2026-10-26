@@ -114,6 +114,7 @@ export const en = {
   'import.success.json': 'JSON imported successfully',
   'import.success.resume': 'Profile imported. Please review and complete missing fields.',
   'import.error.format': 'Only PDF and DOCX formats supported',
+  'import.error.json': 'That doesn’t look like a FormPilot backup. Choose a JSON file exported by this extension.',
   'import.error.legacyDoc': 'That’s a Word 97–2003 .doc file, which browsers can’t read. Save it as .docx or export a PDF, then try again.',
   'import.parsing': 'Parsing...',
 
@@ -195,6 +196,7 @@ export const en = {
   'nav.savedPages': 'Saved Pages',
   'savedPages.drafts.title': 'Drafts',
   'savedPages.drafts.empty': 'No drafts',
+  'savedPages.drafts.ttl': 'Drafts are removed 30 days after saving.',
   'savedPages.memory.title': 'Page Memory',
   'savedPages.memory.empty': 'No saved memory',
   'savedPages.form.title': 'Form Records',

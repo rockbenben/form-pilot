@@ -114,6 +114,7 @@ export const fr = {
   'import.success.json': 'JSON importé',
   'import.success.resume': 'Profil importé. Vérifiez et complétez les champs manquants.',
   'import.error.format': 'Formats PDF et DOCX uniquement',
+  'import.error.json': 'Ce fichier ne ressemble pas à une sauvegarde FormPilot ou il est endommagé. Choisissez un fichier JSON exporté par cette extension.',
   'import.error.legacyDoc':
     "C'est un fichier .doc antérieur à 2007, que les navigateurs ne savent pas lire. Enregistrez-le en .docx ou exportez-le en PDF, puis réessayez.",
   'import.parsing': 'Analyse...',
@@ -196,6 +197,7 @@ export const fr = {
   'nav.savedPages': 'Pages enregistrées',
   'savedPages.drafts.title': 'Brouillons',
   'savedPages.drafts.empty': 'Aucun brouillon',
+  'savedPages.drafts.ttl': 'Les brouillons sont supprimés automatiquement 30 jours après leur enregistrement.',
   'savedPages.memory.title': 'Mémoire des pages',
   'savedPages.memory.empty': 'Aucune mémoire enregistrée',
   'savedPages.form.title': 'Historique des formulaires',

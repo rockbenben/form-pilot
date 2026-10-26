@@ -114,6 +114,7 @@ export const ja = {
   'import.success.json': 'JSON をインポートしました',
   'import.success.resume': 'プロフィールをインポートしました。内容を確認し、未入力の項目を補完してください。',
   'import.error.format': 'PDF と DOCX 形式のみ対応しています',
+  'import.error.json': 'FormPilot が書き出したバックアップではないか、ファイルが破損しています。この拡張機能から書き出した JSON ファイルを選び直してください。',
   'import.error.legacyDoc':
     '2007 年以前の .doc ファイルはブラウザで読み込めません。Word で .docx として保存し直すか、PDF で書き出してから再試行してください。',
   'import.parsing': '解析中...',
@@ -196,6 +197,7 @@ export const ja = {
   'nav.savedPages': '保存したページ',
   'savedPages.drafts.title': '下書き',
   'savedPages.drafts.empty': '下書きなし',
+  'savedPages.drafts.ttl': '下書きは保存から 30 日後に自動で削除されます。',
   'savedPages.memory.title': 'ページの記憶',
   'savedPages.memory.empty': '記憶なし',
   'savedPages.form.title': 'フォーム記録',

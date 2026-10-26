@@ -114,6 +114,7 @@ export const es = {
   'import.success.json': 'JSON importado correctamente',
   'import.success.resume': 'Perfil importado. Revisa y completa los campos que falten.',
   'import.error.format': 'Solo se admiten PDF y DOCX',
+  'import.error.json': 'Esto no parece una copia de seguridad de FormPilot o el archivo está dañado. Elige un archivo JSON exportado por esta extensión.',
   'import.error.legacyDoc':
     'Es un .doc anterior a 2007, que los navegadores no pueden leer. Guárdalo como .docx o expórtalo a PDF y vuelve a intentarlo.',
   'import.parsing': 'Analizando...',
@@ -196,6 +197,7 @@ export const es = {
   'nav.savedPages': 'Páginas guardadas',
   'savedPages.drafts.title': 'Borradores',
   'savedPages.drafts.empty': 'Sin borradores',
+  'savedPages.drafts.ttl': 'Los borradores se eliminan automáticamente 30 días después de guardarse.',
   'savedPages.memory.title': 'Memoria de páginas',
   'savedPages.memory.empty': 'Sin memoria guardada',
   'savedPages.form.title': 'Registros de formularios',

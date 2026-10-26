@@ -114,6 +114,7 @@ export const ru = {
   'import.success.json': 'JSON успешно импортирован',
   'import.success.resume': 'Профиль импортирован. Проверьте и дополните пропущенные поля.',
   'import.error.format': 'Поддерживаются только форматы PDF и DOCX',
+  'import.error.json': 'Это не похоже на резервную копию FormPilot или файл повреждён. Выберите JSON-файл, экспортированный этим расширением.',
   'import.error.legacyDoc':
     'Это файл .doc до 2007 года, браузеры его не читают. Сохраните его как .docx или экспортируйте в PDF и попробуйте снова.',
   'import.parsing': 'Разбор...',
@@ -196,6 +197,7 @@ export const ru = {
   'nav.savedPages': 'Сохранённые страницы',
   'savedPages.drafts.title': 'Черновики',
   'savedPages.drafts.empty': 'Черновиков нет',
+  'savedPages.drafts.ttl': 'Черновики автоматически удаляются через 30 дней после сохранения.',
   'savedPages.memory.title': 'Память страниц',
   'savedPages.memory.empty': 'Память пуста',
   'savedPages.form.title': 'Записи форм',
