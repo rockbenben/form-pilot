@@ -254,19 +254,24 @@ export default function SavedPagesSection() {
       })()}
 
       {tab === 'drafts' && (
+        <p className="mb-3 text-xs text-ink3">{t('savedPages.drafts.ttl')}</p>
+      )}
+
+      {tab === 'drafts' && (
         drafts.length === 0 ? (
           <div className="text-ink2">
             {t('savedPages.drafts.empty')}
             <p className="mt-1 text-xs text-ink3 max-w-md leading-relaxed">{t('savedPages.drafts.empty.hint')}</p>
           </div>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="text-xs text-ink2">
               <tr>
-                <th className="text-start p-1">{t('savedPages.column.url')}</th>
-                <th className="text-start p-1">{t('savedPages.column.savedAt')}</th>
-                <th className="text-start p-1">{t('savedPages.column.fields')}</th>
-                <th className="text-start p-1">{t('savedPages.column.actions')}</th>
+                <th className="text-start p-1 whitespace-nowrap">{t('savedPages.column.url')}</th>
+                <th className="text-start p-1 whitespace-nowrap">{t('savedPages.column.savedAt')}</th>
+                <th className="text-start p-1 whitespace-nowrap">{t('savedPages.column.fields')}</th>
+                <th className="text-start p-1 whitespace-nowrap">{t('savedPages.column.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -277,9 +282,9 @@ export default function SavedPagesSection() {
                   <React.Fragment key={d.url}>
                     <tr className="border-t border-line">
                       <td className="p-1 truncate max-w-xs" title={d.url}>{d.url}</td>
-                      <td className="p-1">{formatRelativeTime(d.savedAt, now, t)}</td>
-                      <td className="p-1">{d.fields.length}</td>
-                      <td className="p-1 space-x-2">
+                      <td className="p-1 whitespace-nowrap">{formatRelativeTime(d.savedAt, now, t)}</td>
+                      <td className="p-1 whitespace-nowrap">{d.fields.length}</td>
+                      <td className="p-1 space-x-2 whitespace-nowrap">
                         {/* Only the draft that belongs to the page behind this tab
                             can go back to it; the rest stay viewable and deletable. */}
                         {hereUrl === d.url && (
@@ -316,6 +321,7 @@ export default function SavedPagesSection() {
               })}
             </tbody>
           </table>
+          </div>
         )
       )}
 
@@ -326,12 +332,13 @@ export default function SavedPagesSection() {
             <p className="mt-1 text-xs text-ink3 max-w-md leading-relaxed">{t('savedPages.memory.empty.hint')}</p>
           </div>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="text-xs text-ink2">
               <tr>
-                <th className="text-start p-1">{t('savedPages.column.url')}</th>
-                <th className="text-start p-1">{t('savedPages.column.fields')}</th>
-                <th className="text-start p-1">{t('savedPages.column.actions')}</th>
+                <th className="text-start p-1 whitespace-nowrap">{t('savedPages.column.url')}</th>
+                <th className="text-start p-1 whitespace-nowrap">{t('savedPages.column.fields')}</th>
+                <th className="text-start p-1 whitespace-nowrap">{t('savedPages.column.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -342,8 +349,8 @@ export default function SavedPagesSection() {
                   <React.Fragment key={url}>
                     <tr className="border-t border-line">
                       <td className="p-1 truncate max-w-xs" title={url}>{url}</td>
-                      <td className="p-1">{entries.length}</td>
-                      <td className="p-1 space-x-2">
+                      <td className="p-1 whitespace-nowrap">{entries.length}</td>
+                      <td className="p-1 space-x-2 whitespace-nowrap">
                         <button
                           onClick={() => toggleExpand(key)}
                           className="fp-focus rounded-full px-2 py-1 hover:bg-tint transition-colors text-link hover:text-link"
@@ -370,6 +377,7 @@ export default function SavedPagesSection() {
               })}
             </tbody>
           </table>
+          </div>
         )
       )}
 
