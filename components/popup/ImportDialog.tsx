@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { importResume } from '@/lib/storage/resume-store';
+import { importResume, INVALID_BACKUP_ERROR } from '@/lib/storage/resume-store';
 import { extractResumeFields, toResume } from '@/lib/import/resume-extractor';
 import { extractTextFromPdf } from '@/lib/import/pdf-parser';
 import { extractTextFromWord, LEGACY_DOC_ERROR } from '@/lib/import/word-parser';
@@ -19,13 +19,18 @@ interface Props {
    * never on screen for anyone.
    */
   onImported: () => void;
+  /**
+   * Which tab opens first. A fresh profile has no JSON backup to restore, and
+   * a new user arriving from 「导入」 is most likely bringing a résumé.
+   */
+  defaultMode?: Mode;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export default function ImportDialog({ onClose, onImported }: Props) {
+export default function ImportDialog({ onClose, onImported, defaultMode = 'json' }: Props) {
   const { t } = useI18n();
-  const [mode, setMode] = useState<Mode>('json');
+  const [mode, setMode] = useState<Mode>(defaultMode);
   const [status, setStatus] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [loading, setLoading] = useState(false);
@@ -63,9 +68,14 @@ export default function ImportDialog({ onClose, onImported }: Props) {
       }
     } catch (err) {
       const raw = err instanceof Error ? err.message : '';
-      // The parser signals the one unreadable format with a sentinel rather
-      // than a user-facing string, so the wording lives with the other copy.
-      setError(raw === LEGACY_DOC_ERROR ? t('import.error.legacyDoc') : raw || t('import.error.format'));
+      // Sentinels carry user-facing wording; everything else keeps the old
+      // fallback (legacy .doc gets its own sentence, unknown parser errors
+      // still surface their message for support).
+      setError(
+        raw === INVALID_BACKUP_ERROR ? t('import.error.json')
+          : raw === LEGACY_DOC_ERROR ? t('import.error.legacyDoc')
+            : raw || t('import.error.format'),
+      );
     } finally {
       setLoading(false);
     }

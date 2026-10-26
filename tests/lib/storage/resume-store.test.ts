@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   createResume, getResume, listResumes, updateResume, deleteResume, renameResume,
-  getActiveResumeId, setActiveResumeId, importResume, resolveActiveResume,
+  getActiveResumeId, setActiveResumeId, importResume, resolveActiveResume, INVALID_BACKUP_ERROR,
 } from '@/lib/storage/resume-store';
 import {
   setProfileDomainPref,
@@ -127,6 +127,61 @@ describe('resume-store · importResume legacy schema', () => {
     expect(resume.basic.phonePinnedId).toBeNull();
     expect(resume.basic.email).toEqual([]);
     expect(resume.basic.emailPinnedId).toBeNull();
+  });
+
+  it('rejects invalid JSON without touching storage or the active profile', async () => {
+    const existing = await createResume('keep');
+    await setActiveResumeId(existing.meta.id);
+    await expect(importResume('{ this is not json')).rejects.toThrow(INVALID_BACKUP_ERROR);
+    expect(await listResumes()).toHaveLength(1);
+    expect(await getActiveResumeId()).toBe(existing.meta.id);
+  });
+
+  it('rejects a valid JSON object that is not a resume backup', async () => {
+    const existing = await createResume('keep');
+    await setActiveResumeId(existing.meta.id);
+    await expect(importResume(JSON.stringify({ foo: 'bar', items: [1, 2, 3] })))
+      .rejects.toThrow(INVALID_BACKUP_ERROR);
+    expect(await listResumes()).toHaveLength(1);
+    expect(await getActiveResumeId()).toBe(existing.meta.id);
+  });
+
+  it('rejects a known section with the wrong shape', async () => {
+    await expect(importResume(JSON.stringify({ basic: 'not an object' })))
+      .rejects.toThrow(INVALID_BACKUP_ERROR);
+  });
+
+  it('rejects metadata-only and section-only objects', async () => {
+    await expect(importResume(JSON.stringify({ meta: {} }))).rejects.toThrow(INVALID_BACKUP_ERROR);
+    await expect(importResume(JSON.stringify({ education: [] }))).rejects.toThrow(INVALID_BACKUP_ERROR);
+  });
+
+  it('rejects malformed nested candidate/custom shapes', async () => {
+    const badShapes = [
+      { basic: {}, custom: [null] },
+      { basic: { phone: {} } },
+      { basic: { name: 123 } },
+      { basic: {}, education: [null] },
+      { basic: {}, education: [{ school: {} }] },
+      { basic: {}, custom: [{ key: '紧急联系人' }] },
+    ];
+    for (const shape of badShapes) {
+      await expect(importResume(JSON.stringify(shape))).rejects.toThrow(INVALID_BACKUP_ERROR);
+    }
+  });
+
+  it('still imports a complete app-exported backup', async () => {
+    const source = await createResume('完整备份');
+    const imported = await importResume(JSON.stringify(source));
+    expect(imported.meta.name).toBe('完整备份');
+    expect(imported.basic.name).toBe('');
+    expect(imported.custom).toEqual([]);
+  });
+
+  it('still imports a minimal legacy backup with only basic info', async () => {
+    const resume = await importResume(JSON.stringify({ basic: { name: '旧资料' } }));
+    expect(resume.basic.name).toBe('旧资料');
+    expect(resume.meta.name).toBe('Imported');
   });
 
   it('leaves already-array phone/email untouched', async () => {

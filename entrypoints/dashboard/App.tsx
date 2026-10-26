@@ -20,6 +20,7 @@ import Sidebar, { type SectionId } from '@/components/popup/Sidebar';
 import ResumeSelector from '@/components/popup/ResumeSelector';
 import StatusBar from '@/components/popup/StatusBar';
 import ImportDialog from '@/components/popup/ImportDialog';
+import { countFields } from '@/lib/storage/resume-utils';
 import SectionErrorBoundary from '@/components/popup/SectionErrorBoundary';
 import PageHeading from '@/components/popup/PageHeading';
 
@@ -435,6 +436,9 @@ export default function App() {
           // Refresh the list but keep the dialog open: it shows what was read
           // in, and closing it here made that line impossible to ever see.
           onImported={async () => { await loadResumes(); }}
+          // With nothing in the profile there is also no backup to restore;
+          // the user almost certainly clicked 导入 to bring in a résumé.
+          defaultMode={activeResume && countFields(activeResume).filled === 0 ? 'resume' : 'json'}
         />
       )}
     </div>

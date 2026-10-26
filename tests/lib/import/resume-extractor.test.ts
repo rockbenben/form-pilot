@@ -87,6 +87,19 @@ describe('resume-extractor · labelled fields', () => {
     expect(r.jobPreference.cities).toEqual(['上海']);
   });
 
+  // PDF text extraction separates facts with spaces (including U+3000), not
+  // only pipes. Treating the whole tail as the first label's value dumped
+  // 「期望薪资：…工作类型：…」 into 意向岗位 and left the salary empty.
+  it('reads several labelled facts separated only by spaces', () => {
+    for (const gap of [' ', '\u3000']) {
+      const r = extractResumeFields(
+        `期望职位：高级前端工程师${gap}期望薪资：35-45K${gap}工作类型：全职`,
+      );
+      expect(r.jobPreference.positions).toEqual(['高级前端工程师']);
+      expect(r.jobPreference.salaryRange).toBe('35-45K');
+    }
+  });
+
   // Board-exported resumes wrap the value onto the next line.
   it('reads a value that sits on the line below its label', () => {
     const r = extractResumeFields(['期望工作地区：', '杭州', '期望月薪：', '30-40K'].join('\n'));

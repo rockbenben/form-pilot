@@ -4,6 +4,153 @@ import { mergeResumePatch } from './merge-resume-patch';
 const KEY_RESUMES = 'formpilot:resumes';
 const KEY_ACTIVE_RESUME_ID = 'formpilot:activeResumeId';
 
+/**
+ * Sentinel for a JSON file that is not a resume backup at all (invalid JSON, a
+ * random object such as package.json, or a known section with the wrong shape).
+ * The dialog owns the user-facing sentence so it can be translated.
+ */
+export const INVALID_BACKUP_ERROR = 'formpilot:invalid-backup';
+
+const BASIC_STRING_KEYS = [
+  'name', 'nameEn', 'gender', 'birthday', 'nationality', 'ethnicity',
+  'politicalStatus', 'location', 'workStartDate', 'currentSalary', 'jobStatus',
+  'summary', 'avatar',
+] as const;
+
+const EDUCATION_STRING_KEYS = [
+  'school', 'schoolEn', 'degree', 'major', 'majorEn', 'gpa', 'gpaScale',
+  'startDate', 'endDate',
+] as const;
+
+const WORK_STRING_KEYS = [
+  'company', 'companyEn', 'title', 'titleEn', 'department',
+  'startDate', 'endDate', 'description', 'location',
+] as const;
+
+const PROJECT_STRING_KEYS = [
+  'name', 'role', 'startDate', 'endDate', 'description', 'link',
+] as const;
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function isString(v: unknown): v is string {
+  return typeof v === 'string';
+}
+
+function isStringOrNull(v: unknown): boolean {
+  return v === null || isString(v);
+}
+
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every(isString);
+}
+
+function isCandidate(v: unknown): boolean {
+  if (!isPlainObject(v) || !isString(v.value)) return false;
+  if ('id' in v && !isString(v.id)) return false;
+  if ('label' in v && !isString(v.label)) return false;
+  if ('hitCount' in v && typeof v.hitCount !== 'number') return false;
+  if ('createdAt' in v && typeof v.createdAt !== 'number') return false;
+  if ('updatedAt' in v && typeof v.updatedAt !== 'number') return false;
+  if ('lastUrl' in v && !isString(v.lastUrl)) return false;
+  return true;
+}
+
+function isCandidateListOrString(v: unknown): boolean {
+  return isString(v) || (Array.isArray(v) && v.every(isCandidate));
+}
+
+function hasOnlyStrings(v: Record<string, unknown>, keys: readonly string[]): boolean {
+  return keys.every((key) => !(key in v) || isString(v[key]));
+}
+
+function isStringMap(v: unknown): boolean {
+  return isPlainObject(v) && Object.values(v).every(isString);
+}
+
+function isBasic(v: unknown): boolean {
+  if (!isPlainObject(v)) return false;
+  if (!hasOnlyStrings(v, BASIC_STRING_KEYS)) return false;
+  if ('age' in v && typeof v.age !== 'number') return false;
+  if ('phone' in v && !isCandidateListOrString(v.phone)) return false;
+  if ('email' in v && !isCandidateListOrString(v.email)) return false;
+  if ('phonePinnedId' in v && !isStringOrNull(v.phonePinnedId)) return false;
+  if ('emailPinnedId' in v && !isStringOrNull(v.emailPinnedId)) return false;
+  if ('socialLinks' in v && !isStringMap(v.socialLinks)) return false;
+  return true;
+}
+
+function isEducationEntry(v: unknown): boolean {
+  return isPlainObject(v)
+    && hasOnlyStrings(v, EDUCATION_STRING_KEYS)
+    && (!('honors' in v) || isStringArray(v.honors));
+}
+
+function isWorkEntry(v: unknown): boolean {
+  return isPlainObject(v) && hasOnlyStrings(v, WORK_STRING_KEYS);
+}
+
+function isProjectEntry(v: unknown): boolean {
+  return isPlainObject(v)
+    && hasOnlyStrings(v, PROJECT_STRING_KEYS)
+    && (!('techStack' in v) || isStringArray(v.techStack));
+}
+
+function isSectionArray(v: unknown, check: (entry: unknown) => boolean): boolean {
+  return Array.isArray(v) && v.every(check);
+}
+
+function isSkills(v: unknown): boolean {
+  if (!isPlainObject(v)) return false;
+  for (const key of ['languages', 'tools', 'certificates', 'frameworks'] as const) {
+    if (key in v && !isStringArray(v[key])) return false;
+  }
+  return true;
+}
+
+function isJobPreference(v: unknown): boolean {
+  if (!isPlainObject(v)) return false;
+  for (const key of ['positions', 'industries'] as const) {
+    if (key in v && !isStringArray(v[key])) return false;
+  }
+  for (const key of ['salaryRange', 'jobType', 'availableDate'] as const) {
+    if (key in v && !isString(v[key])) return false;
+  }
+  return true;
+}
+
+function isCustomFields(v: unknown): boolean {
+  return Array.isArray(v)
+    && v.every((entry) => isPlainObject(entry) && isString(entry.key) && isString(entry.value));
+}
+
+/**
+ * The file must look like a resume record, not just any JSON object.
+ *
+ * `basic` is required: every real backup, including the legacy basic-only
+ * shape, has it. A metadata-only or single-section object is not something the
+ * extension ever exports, and importing it used to create an empty profile
+ * that stole the active selection. Nested fields are checked too: a malformed
+ * `custom: [null]` or `basic.phone: {}` used to reach countFields/storage and
+ * throw outside the section error boundary.
+ */
+function isResumeBackup(v: unknown): v is Record<string, unknown> {
+  if (!isPlainObject(v) || !isBasic(v.basic)) return false;
+  if ('meta' in v) {
+    if (!isPlainObject(v.meta)) return false;
+    if ('name' in v.meta && !isString(v.meta.name)) return false;
+  }
+  if ('education' in v && !isSectionArray(v.education, isEducationEntry)) return false;
+  if ('work' in v && !isSectionArray(v.work, isWorkEntry)) return false;
+  if ('projects' in v && !isSectionArray(v.projects, isProjectEntry)) return false;
+  if ('skills' in v && !isSkills(v.skills)) return false;
+  if ('jobPreference' in v && !isJobPreference(v.jobPreference)) return false;
+  if ('custom' in v && !isCustomFields(v.custom)) return false;
+  return true;
+}
+
 // ─── Internal helpers ─────────────────────────────────────────────────────────
 
 function generateId(): string {
@@ -216,12 +363,23 @@ export async function exportResume(id: string): Promise<string> {
  * A new id is assigned so it never collides with existing entries.
  * Missing top-level fields are filled in from a blank resume so that
  * partial exports don't crash the popup.
+ *
+ * Anything that isn't recognisably a FormPilot backup (invalid JSON, a random
+ * object, a known section with the wrong type) is rejected before it can touch
+ * storage or the active-profile pointer. The dialog maps the sentinel to a
+ * translated instruction instead of showing the JSON parser's raw English.
  */
 export async function importResume(json: string): Promise<Resume> {
-  const parsed = JSON.parse(json);
-  if (!parsed || typeof parsed !== 'object') {
-    throw new Error('Invalid resume JSON: not an object');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    throw new Error(INVALID_BACKUP_ERROR);
   }
+  if (!isResumeBackup(raw)) {
+    throw new Error(INVALID_BACKUP_ERROR);
+  }
+  const parsed = raw as Record<string, any>;
   // Legacy single-value schema compatibility: wrap string phone/email into
   // single-candidate arrays so old JSONs remain importable.
   if (parsed.basic && typeof parsed.basic === 'object') {

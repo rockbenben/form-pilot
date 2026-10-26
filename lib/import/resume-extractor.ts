@@ -270,9 +270,11 @@ function extractLabelledFields(lines: string[]): LabelledFields {
   };
 
   for (let i = 0; i < lines.length; i++) {
-    // A single line can carry several labelled facts separated by pipes or
-    // middots, so each segment is considered on its own.
-    const segments = lines[i].split(/[|｜·・]/);
+    // A single line can carry several labelled facts separated by pipes,
+    // middots, or just spaces. The space form is what PDF text extraction
+    // produces for a line like 「期望职位：前端工程师 期望薪资：30-40K」; without
+    // this split, the whole tail became one position and the salary was lost.
+    const segments = lines[i].split(/[|｜·・]|\s+(?=[^：:\s]{1,10}\s*[：:])/u);
     for (const segment of segments) {
       const m = segment.match(/^\s*([^：:]{1,10})\s*[：:]\s*(.*)$/);
       if (!m) continue;
