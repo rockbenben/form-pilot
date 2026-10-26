@@ -236,6 +236,24 @@ describe('patterns · a control is not a data field', () => {
     // The guard keys on the wording, not on the control type.
     expect(matchField(el('<label for="a">姓名</label><input id="a">'))?.resumePath).toBe('basic.name');
   });
+
+  // 「用于接收面试通知」 is ordinary help text on an email box, not a privacy
+  // switch. Reading it as one made matchField return null, so the fill reported
+  // the email input as "not resume information" and left it blank.
+  it('does not read help-text placeholders as control wording', () => {
+    document.body.innerHTML = `
+      <label for="a">电子邮箱</label>
+      <input id="a" name="email" type="email" placeholder="用于接收面试通知">
+    `;
+    const email = document.body.querySelector('input') as HTMLInputElement;
+    expect(matchField(email)?.resumePath).toBe('basic.email');
+  });
+
+  it('still ignores a control whose placeholder carries the wording', () => {
+    document.body.innerHTML = `<input id="a" type="checkbox" placeholder="接收职位推送通知">`;
+    const box = document.body.querySelector('input') as HTMLInputElement;
+    expect(matchField(box)).toBeNull();
+  });
 });
 
 describe('patterns · past role versus wanted role', () => {

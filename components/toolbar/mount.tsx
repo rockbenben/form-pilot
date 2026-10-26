@@ -109,7 +109,7 @@ function ToolbarApp({
           result={fillResult}
           onClose={() => setShowResult(false)}
           t={t}
-          onOpenProfile={() => window.open(chrome.runtime.getURL('/dashboard.html') + '#basic', '_blank')}
+          onOpenProfile={(section = 'basic') => window.open(chrome.runtime.getURL('/dashboard.html') + '#' + section, '_blank')}
         />
       )}
       {toast && (

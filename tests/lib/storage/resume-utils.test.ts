@@ -43,3 +43,25 @@ describe('resume-utils · countFields with FieldCandidate arrays', () => {
     expect(filled).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe('resume-utils · countFields with custom fields', () => {
+  it('keeps the familiar 21-slot denominator when there are no custom entries', () => {
+    expect(countFields(createEmptyResume('c0', 'c0')).total).toBe(21);
+  });
+
+  it('counts a filled custom group and changes the denominator to 22', () => {
+    const r = createEmptyResume('c1', 'c1');
+    r.custom = [{ key: '是否有亲属在本公司任职', value: '否' }];
+    const { filled, total } = countFields(r);
+    expect(total).toBe(22);
+    expect(filled).toBe(1);
+  });
+
+  it('does not count a blank or half-filled custom entry as filled', () => {
+    const r = createEmptyResume('c2', 'c2');
+    r.custom = [{ key: '', value: '否' }, { key: '紧急联系人', value: '  ' }];
+    const { filled, total } = countFields(r);
+    expect(total).toBe(22);
+    expect(filled).toBe(0);
+  });
+});

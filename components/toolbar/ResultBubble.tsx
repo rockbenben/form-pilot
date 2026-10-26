@@ -1,6 +1,7 @@
 import React from 'react';
 import type { FillResult } from '@/lib/engine/adapters/types';
 import { STATUS_COLORS } from '@/lib/ui/field-status';
+import { sectionForResumePath } from '@/lib/ui/resume-section';
 import { STATUS_ICON, CloseIcon } from '@/lib/ui/icons';
 
 /** Rows per group before the list is truncated — and now says so. */
@@ -10,8 +11,8 @@ interface ResultBubbleProps {
   result: FillResult;
   onClose: () => void;
   t: (key: string, vars?: Record<string, string | number>) => string;
-  /** Opens the profile so the answers that were missing can be added. */
-  onOpenProfile?: () => void;
+  /** Opens the profile section that owns the first missing answer. */
+  onOpenProfile?: (section: string) => void;
 }
 
 export default function ResultBubble({ result, onClose, t, onOpenProfile }: ResultBubbleProps) {
@@ -97,7 +98,7 @@ export default function ResultBubble({ result, onClose, t, onOpenProfile }: Resu
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4 }}>
             <button className="fp-btn fp-btn-text" onClick={onClose}>{t('dialog.dismiss')}</button>
             {missing.length > 0 && onOpenProfile && (
-              <button className="fp-btn fp-btn-primary" onClick={onOpenProfile}>
+              <button className="fp-btn fp-btn-primary" onClick={() => onOpenProfile(sectionForResumePath(missing[0]?.resumePath ?? ''))}>
                 {t('bubble.fix', { n: result.empty })}
               </button>
             )}

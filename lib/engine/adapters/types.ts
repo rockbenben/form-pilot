@@ -8,16 +8,17 @@ export type InputType =
   | 'custom-select'
   | 'contenteditable';
 
-export type FillSource = 'adapter' | 'heuristic' | 'ai' | 'memory' | 'form';
+export type FillSource = 'adapter' | 'heuristic' | 'ai' | 'memory' | 'form' | 'custom';
 /**
  * - `filled`        value written, high confidence
- * - `uncertain`     value written, but matched on a weaker signal
+ * - `uncertain`     value written on a weaker signal, or a recognized value the
+ *                   widget would not take (partial date, read-only input) —
+ *                   either way, the user should check this field
  * - `empty`         field WAS recognized as a resume field, but the profile /
  *                   memory had nothing to put in it. The user fixes this by
  *                   completing their profile — it is not a matching failure.
- * - `unrecognized`  either no resume field matched, or one matched and the
- *                   write itself failed (read-only input, exotic widget).
- *                   Nothing the user can do from their profile.
+ * - `unrecognized`  no resume field matched. Nothing the user can do from
+ *                   their profile.
  *
  * `empty` exists because collapsing it into `unrecognized` made a blank
  * profile look identical to a broken matcher — the toolbar reported "❌ 姓名"

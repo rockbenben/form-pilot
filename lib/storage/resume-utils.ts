@@ -14,6 +14,10 @@ import type { Resume } from './types';
  * resume on all three boards surveyed. `basic.currentSalary` is not: every
  * board that asks marks it 选填, and nobody should have to disclose their pay
  * to see a full progress bar.
+ *
+ * When the profile has any custom entries, they count as one extra slot. The
+ * custom answers now participate in filling, so a profile that only has one
+ * must not read 0/21; profiles without custom entries keep the familiar /21.
  */
 export function countFields(resume: Resume): { filled: number; total: number } {
   let filled = 0;
@@ -60,6 +64,13 @@ export function countFields(resume: Resume): { filled: number; total: number } {
   countString(j.salaryRange);
   countString(j.jobType);
   countString(j.availableDate);
+
+  // Custom fields count as one group only when the user has any, so their
+  // denominator changes from /21 to /22 instead of silently ignoring the data.
+  if (resume.custom.length > 0) {
+    total++;
+    if (resume.custom.some((c) => c.key.trim() && c.value.trim())) filled++;
+  }
 
   return { filled, total };
 }

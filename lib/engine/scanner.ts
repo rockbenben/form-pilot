@@ -1,5 +1,6 @@
 import type { PlatformAdapter, FillSource, InputType } from './adapters/types';
 import { matchField, rehomeAmbiguousDates } from './heuristic/engine';
+import { extractSignals } from './heuristic/signals';
 
 type ScannedStatus = 'recognized' | 'unrecognized';
 
@@ -80,7 +81,7 @@ export async function scanFields(
         element: el,
         resumePath: '',
         label,
-        inputType: m?.inputType ?? 'text',
+        inputType: m?.inputType ?? extractSignals(el).inputType,
         confidence: m?.confidence ?? 0,
         source: 'heuristic',
         status: 'unrecognized',

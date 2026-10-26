@@ -75,6 +75,20 @@ describe('orchestrateFill', () => {
     expect(result.unrecognized).toBe(1);
   });
 
+  // A value the widget refused (read-only box, month-only birthday in a
+  // full-date input) is still one of our fields. Reporting it as unrecognized
+  // told the user it was "not resume information" while the box sat blank.
+  it('marks a recognized field the widget refused as uncertain, not unrecognized', async () => {
+    buildForm([{ label: '姓名', name: 'name' }]);
+    const name = document.querySelector('#name') as HTMLInputElement;
+    name.readOnly = true;
+    const result = await orchestrateFill(document, resume, null);
+    expect(result.items[0].resumePath).toBe('basic.name');
+    expect(result.items[0].status).toBe('uncertain');
+    expect(result.uncertain).toBe(1);
+    expect(result.unrecognized).toBe(0);
+  });
+
   it('reports every count as zero-or-more so the toolbar denominator is well defined', async () => {
     buildForm([{ label: '姓名', name: 'name' }]);
     const result = await orchestrateFill(document, resume, null);
@@ -204,5 +218,127 @@ describe('orchestrateFill with profile multi-candidate', () => {
     const result = await orchestrateFill(document, resume, null, [], {}, {}, '', {});
     // The field was draft-gated — no fill, no hit.
     expect(result.profileHits).toBeUndefined();
+  });
+});
+
+describe('orchestrateFill with user-defined custom fields', () => {
+  beforeEach(() => { document.body.innerHTML = ''; });
+
+  const customResume = (key: string, value: string): Resume => ({
+    ...createEmptyResume('custom', 'custom'),
+    basic: { ...createEmptyResume('', '').basic, name: '张三' },
+    custom: [{ key, value }],
+  });
+
+  it('fills an unrecognized field whose label matches a custom key', async () => {
+    buildForm([{ label: '是否有亲属在本公司任职', name: 'relative' }]);
+    const el = document.querySelector('#relative') as HTMLInputElement;
+    const result = await orchestrateFill(
+      document, customResume('是否有亲属在本公司任职', '否'), null,
+    );
+    expect(el.value).toBe('否');
+    expect(result.items[0].status).toBe('filled');
+    expect(result.items[0].source).toBe('custom');
+    expect(result.items[0].resumePath).toBe('custom.是否有亲属在本公司任职');
+    expect(result.filled).toBe(1);
+    expect(result.unrecognized).toBe(0);
+  });
+
+  it('does not let a custom key override a standard heuristic match', async () => {
+    buildForm([{ label: '姓名', name: 'name' }]);
+    const el = document.querySelector('#name') as HTMLInputElement;
+    const result = await orchestrateFill(
+      document, customResume('姓名', '自定义值'), null,
+    );
+    expect(el.value).toBe('张三');
+    expect(result.items[0].source).toBe('heuristic');
+  });
+
+  it('checks a checkbox matched by a custom key', async () => {
+    document.body.innerHTML = `
+      <label for="travel">是否接受出差</label>
+      <input id="travel" type="checkbox" value="on">
+    `;
+    const el = document.querySelector('#travel') as HTMLInputElement;
+    const result = await orchestrateFill(
+      document, customResume('是否接受出差', '是'), null,
+    );
+    expect(el.checked).toBe(true);
+    expect(result.items[0].status).toBe('filled');
+  });
+
+  it('checks the right radio when a custom key matches the group heading', async () => {
+    document.body.innerHTML = `
+      <div>
+        <span>是否接受出差</span>
+        <label><input type="radio" name="travel" value="yes"> 是</label>
+        <label><input type="radio" name="travel" value="no"> 否</label>
+      </div>
+    `;
+    const yes = document.querySelector('input[value="yes"]') as HTMLInputElement;
+    await orchestrateFill(document, customResume('是否接受出差', '是'), null);
+    expect(yes.checked).toBe(true);
+  });
+
+  it('selects a custom option by text when the option value differs', async () => {
+    document.body.innerHTML = `
+      <label for="mode">到岗方式</label>
+      <select id="mode">
+        <option value="">请选择</option>
+        <option value="onsite">现场</option>
+        <option value="remote">远程</option>
+      </select>
+    `;
+    const el = document.querySelector('#mode') as HTMLSelectElement;
+    await orchestrateFill(document, customResume('到岗方式', '远程'), null);
+    expect(el.value).toBe('remote');
+  });
+
+  it('fills a contenteditable custom answer', async () => {
+    document.body.innerHTML = `
+      <label for="note">特殊说明</label>
+      <div id="note" contenteditable="true"></div>
+    `;
+    const el = document.querySelector('#note') as HTMLElement;
+    await orchestrateFill(document, customResume('特殊说明', '可以出差'), null);
+    expect(el.textContent).toBe('可以出差');
+  });
+
+  it('matches a label with a trailing question mark', async () => {
+    document.body.innerHTML = `
+      <label for="relative">是否有亲属在本公司任职？</label>
+      <input id="relative" type="text">
+    `;
+    const el = document.querySelector('#relative') as HTMLInputElement;
+    await orchestrateFill(document, customResume('是否有亲属在本公司任职', '否'), null);
+    expect(el.value).toBe('否');
+  });
+
+  it('does not let page memory overwrite a successful custom fill', async () => {
+    document.body.innerHTML = `<label for="q">是否有亲属在本公司任职？</label><input id="q" type="text">`;
+    const el = document.querySelector('#q') as HTMLInputElement;
+    const entries: PageMemoryEntry[] = [
+      { signature: computeSignatureFor(el), index: 0, kind: 'text', value: '记忆值', updatedAt: 0 },
+    ];
+    await orchestrateFill(
+      document, customResume('是否有亲属在本公司任职', '否'), null, entries,
+    );
+    expect(el.value).toBe('否');
+  });
+
+  it('skips a sensitive custom key by default and fills it when skip is off', async () => {
+    buildForm([{ label: '身份证号', name: 'id' }]);
+    const el = document.querySelector('#id') as HTMLInputElement;
+    const resume = customResume('身份证号', '110101199001011234');
+
+    const skipped = await orchestrateFill(document, resume, null);
+    expect(el.value).toBe('');
+    expect(skipped.unrecognized).toBe(1);
+
+    const filled = await orchestrateFill(
+      document, resume, null, [], {}, {}, '', {}, false,
+    );
+    expect(el.value).toBe('110101199001011234');
+    expect(filled.filled).toBe(1);
   });
 });

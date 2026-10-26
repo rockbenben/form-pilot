@@ -2,6 +2,7 @@ import type { PlatformAdapter, FillResult, FillResultItem } from './adapters/typ
 import type { Resume } from '@/lib/storage/types';
 import { scanFields } from './scanner';
 import { fillElement } from './heuristic/fillers';
+import { matchCustomField } from './heuristic/custom-match';
 import { runMemoryPhase } from '@/lib/capture/memory-phase';
 import { runFormPhase } from '@/lib/capture/form-phase';
 import type { PageMemoryEntry } from '@/lib/capture/types';
@@ -89,7 +90,7 @@ export function getValueFromResume(
 
 /**
  * Fill a document's form fields using the cascade strategy:
- *   Phase 1 (adapter) + Phase 2 (heuristic) — via scanFields
+ *   Phase 1 (adapter) + Phase 2 (heuristic, then user-defined custom keys) — via scanFields
  *   Phase 3 (page memory) — fallback for still-unrecognized fields
  */
 export async function orchestrateFill(
@@ -101,6 +102,7 @@ export async function orchestrateFill(
   domainPrefs: FieldDomainPrefs = {},
   currentDomain: string = '',
   profileDomainPrefs: Record<string, Record<string, string>> = {},
+  skipSensitive = true,
 ): Promise<FillResult> {
   const scanned = await scanFields(doc, adapter);
   const items: FillResultItem[] = [];
@@ -124,6 +126,40 @@ export async function orchestrateFill(
     if ((s.element as HTMLElement).getAttribute?.('data-formpilot-restored') === 'draft') continue;
 
     if (s.status === 'unrecognized' || !s.resumePath) {
+      // A user-defined key is explicit profile data, so it gets a chance after
+      // the standard matcher and before page memory / cross-site answers.
+      const custom = matchCustomField(s.element, resume.custom, skipSensitive);
+      if (custom) {
+        let customFilled = false;
+        try {
+          customFilled = await fillElement(s.element, custom.value, s.inputType);
+        } catch { customFilled = false; }
+        if (customFilled) {
+          // Mark the scanned item too, so the memory and form phases do not
+          // overwrite an answer the user typed into the profile themselves.
+          s.status = 'recognized';
+          s.source = 'custom';
+          s.resumePath = `custom.${custom.key}`;
+          items.push({
+            element: s.element,
+            resumePath: s.resumePath,
+            label: custom.key,
+            status: 'filled',
+            confidence: 1,
+            source: 'custom',
+          });
+        } else {
+          items.push({
+            element: s.element,
+            resumePath: `custom.${custom.key}`,
+            label: custom.key,
+            status: 'uncertain',
+            confidence: 1,
+            source: 'custom',
+          });
+        }
+        continue;
+      }
       items.push({
         element: s.element,
         resumePath: '',
@@ -170,10 +206,16 @@ export async function orchestrateFill(
     // which is a different message from "this field could not be matched".
     // Reporting both as `unrecognized` made a blank profile indistinguishable
     // from a broken matcher.
+    //
+    // A non-empty value the widget refused to take (a month-only birthday in a
+    // full-date box, a read-only input) is also not "this input isn't a resume
+    // field". It is a field the user must now check, so it belongs with
+    // `uncertain`; calling it unrecognized made the result bubble claim the
+    // birthday input was "not resume information" while it sat there blank.
     let status: FillResultItem['status'];
     if (filled) status = s.source === 'adapter' || s.confidence >= 0.8 ? 'filled' : 'uncertain';
     else if (!value) status = 'empty';
-    else status = 'unrecognized';
+    else status = 'uncertain';
 
     items.push({
       element: s.element,

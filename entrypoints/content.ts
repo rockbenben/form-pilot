@@ -62,7 +62,7 @@ export default defineContentScript({
 
     const DEFAULT_POSITION = { x: 16, y: 80 };
     const initialPosition = settings?.toolbarPosition ?? DEFAULT_POSITION;
-    const skipSensitive = settings?.skipSensitive ?? true;
+    let skipSensitive = settings?.skipSensitive ?? true;
 
     // Cache active-resume presence (refreshed on fetch)
     let hasActive = false;
@@ -147,6 +147,7 @@ export default defineContentScript({
           domainPrefs,
           currentDomain,
           profileDomainPrefs,
+          skipSensitive,
         );
         applyFieldHighlights(result);
         // Fire-and-forget BUMP_FORM_HIT for every Phase 4 fill.
@@ -497,6 +498,7 @@ export default defineContentScript({
         // be permanently dead once triggerMode started out as 'manual'.
         currentOverride = resolveSiteOverride(hostname, next?.siteOverrides ?? {});
         triggerMode = next?.triggerMode ?? 'auto';
+        skipSensitive = next?.skipSensitive ?? true;
 
         // 'never' wins regardless of mount state. The badge has a lifecycle
         // independent of `mounted` — and it is deliberately outside this rule,

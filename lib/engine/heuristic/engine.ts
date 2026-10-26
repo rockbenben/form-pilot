@@ -139,10 +139,24 @@ export function matchField(element: Element): FieldMapping | null {
 
   // Checked across the identifying signals, not the element type: the same
   // wording appears on checkboxes, switches and radios alike.
-  for (const key of ['labelText', 'ariaLabel', 'placeholder', 'title'] as const) {
+  for (const key of ['labelText', 'ariaLabel', 'title'] as const) {
     const v = signals[key];
     if (v && (CONTROL_WORDING_RE.test(v) || SEARCH_BOX_RE.test(v))) return null;
   }
+
+  // A placeholder is help text, not a label. 「用于接收面试通知」 on an email
+  // box describes what the address will be used for; reading it as a behaviour
+  // switch dropped the field entirely, and the result bubble then reported the
+  // email input as "not resume information". Keep the search-box veto — a
+  // header search still announces itself that way — and only let control
+  // wording veto a placeholder on a choice control, where 「是否…」 really is
+  // the switch it names.
+  if (signals.placeholder && SEARCH_BOX_RE.test(signals.placeholder)) return null;
+  if (
+    signals.placeholder
+    && (signals.inputType === 'checkbox' || signals.inputType === 'radio')
+    && CONTROL_WORDING_RE.test(signals.placeholder)
+  ) return null;
 
   // A date group needs both signals read together, so it is resolved before the
   // generic single-answer competition.
