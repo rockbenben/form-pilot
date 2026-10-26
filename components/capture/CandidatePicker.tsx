@@ -30,6 +30,7 @@ export function CandidatePicker({
   onSelect, onPinToggle, onDelete, onManageAll,
 }: CandidatePickerProps) {
   const [open, setOpen] = useState(false);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -38,6 +39,7 @@ export function CandidatePicker({
       const path = e.composedPath();
       if (rootRef.current && !path.includes(rootRef.current)) {
         setOpen(false);
+        setConfirmingId(null);
       }
     };
     window.addEventListener('mousedown', onMouseDown, true);
@@ -48,13 +50,13 @@ export function CandidatePicker({
 
   // Escape alone was half of it: the list could be opened by keyboard but not
   // walked through it.
-  useMenuKeys(rootRef, () => setOpen(false));
+  useMenuKeys(rootRef, () => { setOpen(false); setConfirmingId(null); });
 
   return (
     <div ref={rootRef} className="fp-scope" style={{ position: 'relative', display: 'inline-block' }}>
       <button
         type="button"
-        onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}
+        onClick={(e) => { e.stopPropagation(); setConfirmingId(null); setOpen((o) => !o); }}
         aria-label={t('candidate.picker.switch')}
         aria-expanded={open}
         className="fp-icon-btn"
@@ -74,11 +76,12 @@ export function CandidatePicker({
             const isCurrent = c.id === currentCandidateId;
             const isPinned = c.id === pinnedId;
             return (
-              <div key={c.id} className="fp-picker-row">
+              <React.Fragment key={c.id}>
+              <div className="fp-picker-row">
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={() => { setOpen(false); onSelect(c.id); }}
+                  onClick={() => { setConfirmingId(null); setOpen(false); onSelect(c.id); }}
                   className="fp-picker-main"
                 >
                   <div className="fp-picker-value">
@@ -93,7 +96,7 @@ export function CandidatePicker({
                 <div className="fp-picker-actions">
                   <button
                     type="button"
-                    onClick={() => onPinToggle(c.id)}
+                    onClick={() => { setConfirmingId(null); onPinToggle(c.id); }}
                     title={isPinned ? t('candidate.picker.unpin') : t('candidate.picker.pin')}
                     className={'fp-mini-btn' + (isPinned ? ' fp-mini-star' : '')}
                   >
@@ -101,7 +104,7 @@ export function CandidatePicker({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onDelete(c.id)}
+                    onClick={() => setConfirmingId(c.id)}
                     title={t('candidate.picker.delete')}
                     className="fp-mini-btn fp-mini-warn"
                   >
@@ -109,6 +112,32 @@ export function CandidatePicker({
                   </button>
                 </div>
               </div>
+              {confirmingId === c.id && (
+                <div
+                  style={{
+                    display: 'flex', flexWrap: 'wrap', alignItems: 'center',
+                    justifyContent: 'flex-end', gap: 6, padding: '2px 12px 6px', fontSize: 12,
+                  }}
+                >
+                  <span style={{ color: 'var(--fp-ink-2)' }}>{t('resume.delete.confirm')}</span>
+                  <button
+                    type="button"
+                    className="fp-btn fp-btn-text"
+                    style={{ color: 'var(--fp-danger)' }}
+                    onClick={() => { onDelete(c.id); setConfirmingId(null); }}
+                  >
+                    {t('resume.delete.confirmBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    className="fp-btn fp-btn-text"
+                    onClick={() => setConfirmingId(null)}
+                  >
+                    {t('dialog.cancel')}
+                  </button>
+                </div>
+              )}
+              </React.Fragment>
             );
           })}
           <div className="fp-menu-sep" role="presentation" style={{ margin: '6px 0 0' }} />

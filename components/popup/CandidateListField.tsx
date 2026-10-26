@@ -41,6 +41,7 @@ export default function CandidateListField({
   const [addValue, setAddValue] = useState('');
   const [addLabel, setAddLabel] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
   const [editLabel, setEditLabel] = useState('');
 
@@ -141,19 +142,37 @@ export default function CandidateListField({
                   )}
                 </div>
                 {!isEditing && (
-                  <div className="flex gap-0.5 shrink-0 text-ink2">
-                    <button
-                      className="fp-focus w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-fill"
-                      title={isPinned ? t('candidate.picker.unpin') : t('candidate.picker.pin')}
-                      onClick={() => onSetPin(isPinned ? null : c.id)}
-                    ><StarIcon size={14} filled={isPinned} /></button>
-                    <button className="fp-focus w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-fill" title={t('candidate.dashboard.editValue')} onClick={() => beginEdit(c)}><EditIcon size={14} /></button>
-                    <button
-                      title={t('candidate.picker.delete')}
-                      onClick={() => onDelete(c.id)}
-                      className="fp-focus w-7 h-7 inline-flex items-center justify-center rounded-full text-danger hover:bg-danger-bg"
-                    ><TrashIcon size={14} /></button>
-                  </div>
+                  confirmingDeleteId === c.id ? (
+                    <div className="flex flex-wrap items-center justify-end gap-1 shrink-0 text-xs">
+                      <span className="text-ink2">{t('resume.delete.confirm')}</span>
+                      <button
+                        className="fp-focus rounded-full px-2 py-1 font-medium text-danger hover:bg-danger-bg"
+                        onClick={() => { onDelete(c.id); setConfirmingDeleteId(null); }}
+                      >
+                        {t('resume.delete.confirmBtn')}
+                      </button>
+                      <button
+                        className="fp-focus rounded-full px-2 py-1 text-ink2 hover:bg-fill"
+                        onClick={() => setConfirmingDeleteId(null)}
+                      >
+                        {t('dialog.cancel')}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex gap-0.5 shrink-0 text-ink2">
+                      <button
+                        className="fp-focus w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-fill"
+                        title={isPinned ? t('candidate.picker.unpin') : t('candidate.picker.pin')}
+                        onClick={() => onSetPin(isPinned ? null : c.id)}
+                      ><StarIcon size={14} filled={isPinned} /></button>
+                      <button className="fp-focus w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-fill" title={t('candidate.dashboard.editValue')} onClick={() => beginEdit(c)}><EditIcon size={14} /></button>
+                      <button
+                        title={t('candidate.picker.delete')}
+                        onClick={() => setConfirmingDeleteId(c.id)}
+                        className="fp-focus w-7 h-7 inline-flex items-center justify-center rounded-full text-danger hover:bg-danger-bg"
+                      ><TrashIcon size={14} /></button>
+                    </div>
+                  )
                 )}
               </div>
             );

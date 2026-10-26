@@ -93,27 +93,28 @@ export default function SettingsSection() {
             justify-between they ended up ~470px from one another for a
             two-option select — the same broken relationship the site-rules
             list had. */}
-        <label className="flex items-center gap-3">
-          <span className="text-sm text-ink">{t('settings.language')}</span>
-          {/* Wider than the two-option version's w-40: the longest endonyms
-              ("Português (Brasil)", "Bahasa Indonesia") overflowed it, and a
-              truncated language name in a language picker is exactly the thing
-              the endonyms exist to prevent. */}
-          <select
-            className="fp-input w-48"
-            value={locale}
-            onChange={(e) => setLocale(e.target.value as Locale)}
-          >
-            {/* Each option is labelled in its own language. Listing them in
-                the current UI language would make the picker useless to the
-                one person who needs it: someone who cannot read the current
-                one. */}
-            {LOCALES.map(({ code, name }) => (
-              <option key={code} value={code}>
-                {name}
-              </option>
-            ))}
-          </select>
+        <label className="flex flex-wrap items-center gap-3">
+          <span className="text-sm text-ink whitespace-nowrap">{t('settings.language')}</span>
+          {/* The wrapper owns the width: `.fp-input` sets width:100% and beat
+              the old `w-48` on the select itself, so the control grew to fill
+              the row and squeezed 「语言」 into one character per line. */}
+          <div className="w-48 max-w-full shrink-0">
+            <select
+              className="fp-input"
+              value={locale}
+              onChange={(e) => setLocale(e.target.value as Locale)}
+            >
+              {/* Each option is labelled in its own language. Listing them in
+                  the current UI language would make the picker useless to the
+                  one person who needs it: someone who cannot read the current
+                  one. */}
+              {LOCALES.map(({ code, name }) => (
+                <option key={code} value={code}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
         </label>
       </Group>
 

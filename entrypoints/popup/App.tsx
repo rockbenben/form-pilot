@@ -290,17 +290,19 @@ export default function App() {
 
       {/* Primary action */}
       <div className="px-4 pt-3">
-        {/* With no profile there is nothing to fill, and a greyed-out main
-            button says that less usefully than a button that does the next
-            thing: create one. */}
+        {/* With no profile — or an empty one — there is nothing to fill, and a
+            greyed-out main button says that less usefully than a button that
+            does the next thing: open the profile. An auto-created empty
+            profile used to leave this reading 「填写当前页面」 while the hint
+            below pointed at 「新资料」, a button that was no longer there. */}
         <button
-          onClick={activeResume ? handleFill : () => openDashboard('basic')}
+          onClick={isEmpty ? () => openDashboard('basic') : handleFill}
           disabled={filling}
           className={`fp-focus w-full py-2.5 px-3 rounded-full text-sm font-semibold transition-colors
             bg-primary hover:bg-primary-hover text-on-primary
             ${filling ? 'opacity-60 cursor-wait' : ''}`}
         >
-          {filling ? t('popup.filling') : activeResume ? t('popup.fill') : t('resume.new')}
+          {filling ? t('popup.filling') : isEmpty ? t('resume.new') : t('popup.fill')}
         </button>
         {/* A fill that matched nothing renders three zeros and an empty bar,
             which states the outcome but not what it means. Say it. */}
@@ -325,18 +327,26 @@ export default function App() {
           {t('popup.save.group')}
         </p>
         <div className="grid grid-cols-3 gap-1.5">
-          {SAVE_ACTIONS.map((a) => (
-            <button
-              key={a.type}
-              onClick={() => handleSave(a.type)}
-              disabled={saving !== null}
-              className={`py-1.5 px-1 rounded-full text-xs font-medium bg-fill hover:bg-fill-hover text-ink
-                transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary
-                ${saving !== null ? 'opacity-60 cursor-wait' : ''}`}
-            >
-              {t(a.labelKey)}
-            </button>
-          ))}
+          {SAVE_ACTIONS.map((a) => {
+            // The toolbar's save menu already disables "save to profile" until
+            // there is one. Offering it here on a fresh install produced
+            // 「请先选择一份活动资料」 with a Retry button and no profile to
+            // select — a dead end on the first screen.
+            const needsProfile = a.type === 'writeback' && !activeResume;
+            return (
+              <button
+                key={a.type}
+                onClick={() => handleSave(a.type)}
+                disabled={saving !== null || needsProfile}
+                title={needsProfile ? t('capture.toast.noActiveResume') : undefined}
+                className={`py-1.5 px-1 rounded-full text-xs font-medium bg-fill hover:bg-fill-hover text-ink
+                  transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary
+                  ${saving !== null ? 'opacity-60 cursor-wait' : needsProfile ? 'opacity-50 cursor-not-allowed' : ''}`}
+              >
+                {t(a.labelKey)}
+              </button>
+            );
+          })}
         </div>
         {saveOutcome && <OutcomeRow outcome={saveOutcome} t={t} />}
       </div>

@@ -1,0 +1,95 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import React from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { act } from 'react';
+import CandidateListField from '@/components/popup/CandidateListField';
+import { I18nContext } from '@/lib/i18n';
+import type { FieldCandidate } from '@/lib/capture/candidate';
+
+let host: HTMLDivElement;
+let root: Root;
+
+const t = (key: string, vars?: Record<string, string | number>) => {
+  const table: Record<string, string> = {
+    'profile.candidate.add': '新增',
+    'profile.candidate.default': '默认',
+    'profile.candidate.noCandidates': '未填写',
+    'candidate.picker.delete': '删除候选',
+    'resume.delete.confirm': '确定删除？',
+    'resume.delete.confirmBtn': '删除',
+    'dialog.cancel': '取消',
+    'array.delete': '删除',
+    'profile.candidate.labelPlaceholder': '标签',
+    'profile.candidate.valuePlaceholder.phone': '手机号',
+  };
+  return table[key] ?? key;
+};
+
+const candidate = (id: string, value: string): FieldCandidate => ({
+  id, value, label: '', hitCount: 0, createdAt: 0, updatedAt: 0, lastUrl: '',
+});
+
+function render(onDelete: (id: string) => void) {
+  act(() => {
+    root.render(
+      React.createElement(
+        I18nContext.Provider,
+        { value: { locale: 'zh_CN', setLocale: () => {}, t } },
+        React.createElement(CandidateListField, {
+          label: '手机号',
+          candidates: [candidate('a', '13800000001'), candidate('b', '13800000002')],
+          pinnedId: null,
+          domainPrefs: {},
+          valueInputPlaceholder: '手机号',
+          onAdd: () => {},
+          onUpdate: () => {},
+          onDelete,
+          onSetPin: () => {},
+          onClearDomainPref: () => {},
+        }),
+      ),
+    );
+  });
+}
+
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+
+describe('CandidateListField delete confirmation', () => {
+  it('asks before deleting and keeps the candidate on cancel', () => {
+    const deleted: string[] = [];
+    render((id) => deleted.push(id));
+
+    const trash = [...host.querySelectorAll<HTMLButtonElement>('button')]
+      .filter((b) => b.title === '删除候选');
+    expect(trash).toHaveLength(2);
+    act(() => trash[0].click());
+
+    expect(deleted).toEqual([]);
+    expect(host.textContent).toContain('确定删除？');
+
+    const cancel = [...host.querySelectorAll<HTMLButtonElement>('button')]
+      .find((b) => b.textContent.trim() === '取消');
+    expect(cancel).toBeTruthy();
+    act(() => cancel!.click());
+    expect(deleted).toEqual([]);
+    expect(host.textContent).not.toContain('确定删除？');
+  });
+
+  it('only deletes after the explicit confirm', () => {
+    const deleted: string[] = [];
+    render((id) => deleted.push(id));
+
+    const trash = [...host.querySelectorAll<HTMLButtonElement>('button')]
+      .filter((b) => b.title === '删除候选');
+    act(() => trash[1].click());
+    const confirm = [...host.querySelectorAll<HTMLButtonElement>('button')]
+      .find((b) => b.textContent.trim() === '删除');
+    expect(confirm).toBeTruthy();
+    act(() => confirm!.click());
+    expect(deleted).toEqual(['b']);
+  });
+});

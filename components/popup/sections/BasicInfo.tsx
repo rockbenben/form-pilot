@@ -143,7 +143,12 @@ export default function BasicInfoSection({ data, onChange, flushPendingSave, ref
           label={t('basic.birthday')}
           value={data.birthday}
           onChange={(v) => onChange({ birthday: v })}
-          type="date"
+          // A date input silently drops values it cannot render, and the
+          // importer deliberately keeps month-only birthdays (出生年月) as
+          // YYYY-MM. That made an imported 1995-08 look lost. The stored text
+          // stays visible and editable here; the fill path treats a value the
+          // target widget cannot take as uncertain.
+          placeholder="1995-08-15 / 1995-08"
         />
         <FormField
           label={t('basic.nationality')}
