@@ -7,6 +7,7 @@ import {
   deleteResume,
   exportResume,
   getActiveResumeId,
+  KEY_ACTIVE_RESUME_ID,
   listResumes,
   renameResume,
   setActiveResumeId,
@@ -42,26 +43,52 @@ export default function App() {
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [section, setSection] = useState<SectionId>('basic');
-  const [showImport, setShowImport] = useState(false);
+  const [importMode, setImportMode] = useState<'resume' | 'json' | null>(null);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
 
   const pendingRef = useRef<{ id: string; patch: ResumePatch } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const loadResumes = useCallback(async () => {
-    const [all, storedActiveId] = await Promise.all([
-      listResumes(),
-      getActiveResumeId(),
-    ]);
-    setResumes(all);
-    if (all.length > 0) {
-      const resolvedId =
-        storedActiveId && all.find((r) => r.meta.id === storedActiveId)
-          ? storedActiveId
-          : all[0].meta.id;
-      setActiveId(resolvedId);
+  const saveInFlightRef = useRef<Promise<void> | null>(null);
+  const loadRevisionRef = useRef(0);
+
+  const flushPendingSave = useCallback(async () => {
+    while (pendingRef.current) {
+      clearTimeout(timerRef.current);
+      const pending = pendingRef.current;
+      saveInFlightRef.current ??= (async () => {
+        try {
+          await updateResume(pending.id, pending.patch);
+          if (pendingRef.current === pending) {
+            pendingRef.current = null;
+            setSaveStatus('saved');
+            setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 1500);
+          }
+        } finally {
+          saveInFlightRef.current = null;
+        }
+      })();
+      await saveInFlightRef.current;
     }
   }, []);
+
+  const syncResumes = useCallback(async () => {
+    const revision = ++loadRevisionRef.current;
+    try {
+      while (revision === loadRevisionRef.current) {
+        await flushPendingSave();
+        const [all, storedActiveId] = await Promise.all([listResumes(), getActiveResumeId()]);
+        if (revision !== loadRevisionRef.current) return;
+        // An edit can arrive while storage is being read. Save it before switching profiles.
+        if (pendingRef.current) continue;
+        setResumes(all);
+        setActiveId(all.find((r) => r.meta.id === storedActiveId)?.meta.id ?? all[0]?.meta.id ?? null);
+        return;
+      }
+    } catch (err) {
+      console.error('Profile sync failed:', err);
+    }
+  }, [flushPendingSave]);
 
   const refreshActiveResume = useCallback(async () => {
     if (!activeId) return;
@@ -79,7 +106,7 @@ export default function App() {
   useEffect(() => {
     const hash = window.location.hash.slice(1);
     if (hash === 'import') {
-      setShowImport(true);
+      setImportMode('resume');
       setSection('basic');
       window.history.replaceState(null, '', '#basic');
     } else if (hash && (VALID_SECTIONS as string[]).includes(hash)) {
@@ -115,40 +142,38 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const revision = loadRevisionRef.current;
+    const onStorageChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'local' && KEY_ACTIVE_RESUME_ID in changes) {
+        void syncResumes();
+      }
+    };
+    chrome.storage.onChanged.addListener(onStorageChanged);
+
     async function init() {
       const [all, storedActiveId] = await Promise.all([
         listResumes(),
         getActiveResumeId(),
       ]);
 
+      if (revision !== loadRevisionRef.current) return;
       if (all.length === 0) {
         const created = await createResume(i18n.t('resume.default'));
+        if (revision !== loadRevisionRef.current) return;
         setResumes([created]);
         setActiveId(created.meta.id);
         await setActiveResumeId(created.meta.id);
       } else {
         setResumes(all);
-        const resolvedId =
-          storedActiveId && all.find((r) => r.meta.id === storedActiveId)
-            ? storedActiveId
-            : all[0].meta.id;
-        setActiveId(resolvedId);
+        setActiveId(all.find((r) => r.meta.id === storedActiveId)?.meta.id ?? all[0].meta.id);
       }
     }
-    init();
-  }, []);
-
-  const flushPendingSave = useCallback(async () => {
-    const pending = pendingRef.current;
-    if (!pending) return;
-    clearTimeout(timerRef.current);
-    await updateResume(pending.id, pending.patch);
-    if (pendingRef.current === pending) {
-      pendingRef.current = null;
-      setSaveStatus('saved');
-      setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 1500);
-    }
-  }, []);
+    void init();
+    return () => {
+      chrome.storage.onChanged.removeListener(onStorageChanged);
+      loadRevisionRef.current++;
+    };
+  }, [syncResumes]);
 
   const handleSelectResume = useCallback(async (id: string) => {
     await flushPendingSave();
@@ -181,17 +206,11 @@ export default function App() {
       pendingRef.current = coalescePendingPatch(pendingRef.current, activeId, patch);
       clearTimeout(timerRef.current);
       setSaveStatus('saving');
-      timerRef.current = setTimeout(async () => {
-        if (pendingRef.current) {
-          const { id, patch: p } = pendingRef.current;
-          pendingRef.current = null;
-          await updateResume(id, p);
-          setSaveStatus('saved');
-          setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 1500);
-        }
+      timerRef.current = setTimeout(() => {
+        void flushPendingSave().catch((err) => console.error('Profile save failed:', err));
       }, 500);
     },
-    [activeId],
+    [activeId, flushPendingSave],
   );
 
   const handleDeleteResume = useCallback(async (id: string) => {
@@ -316,6 +335,9 @@ export default function App() {
     }
   }
 
+  const closeImport = useCallback(() => setImportMode(null), []);
+  const openImport = () => setImportMode(activeResume && countFields(activeResume).filled === 0 ? 'resume' : 'json');
+
   const showOnboarding =
     Boolean(activeResume && countFields(activeResume).filled === 0) &&
     PROFILE_SECTIONS.has(section);
@@ -358,7 +380,7 @@ export default function App() {
         <div className="px-3 pb-2 shrink-0">
           <button
             type="button"
-            onClick={() => setShowImport(true)}
+            onClick={openImport}
             className="fp-focus w-full py-2 px-3 rounded-xl text-xs font-semibold bg-tint text-link hover:bg-primary hover:text-on-primary transition-colors inline-flex items-center justify-center gap-1.5"
           >
             <UploadIcon size={14} />
@@ -381,7 +403,7 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setShowImport(true)}
+                onClick={() => setImportMode('resume')}
                 className="fp-focus shrink-0 px-4 py-2 rounded-xl text-xs font-semibold bg-primary text-on-primary hover:bg-primary-hover transition-colors inline-flex items-center justify-center gap-1.5 shadow-xs"
               >
                 <UploadIcon size={14} />
@@ -398,6 +420,7 @@ export default function App() {
           )}
 
           <SectionErrorBoundary
+            key={PROFILE_SECTIONS.has(section) ? activeId : null}
             resetKey={section}
             fallbackTitle={i18n.t('section.error.title')}
             fallbackHint={i18n.t('section.error.hint')}
@@ -410,11 +433,11 @@ export default function App() {
       </main>
 
       {/* Import dialog */}
-      {showImport && (
+      {importMode && (
         <ImportDialog
-          onClose={() => setShowImport(false)}
-          onImported={async () => { await loadResumes(); }}
-          defaultMode={activeResume && countFields(activeResume).filled === 0 ? 'resume' : 'json'}
+          onClose={closeImport}
+          onImported={syncResumes}
+          defaultMode={importMode}
         />
       )}
     </div>

@@ -2,7 +2,7 @@ import { type Resume, type ResumePatch, createEmptyResume } from './types';
 import { mergeResumePatch } from './merge-resume-patch';
 
 const KEY_RESUMES = 'formpilot:resumes';
-const KEY_ACTIVE_RESUME_ID = 'formpilot:activeResumeId';
+export const KEY_ACTIVE_RESUME_ID = 'formpilot:activeResumeId';
 
 /**
  * Sentinel for a JSON file that is not a resume backup at all (invalid JSON, a
@@ -310,9 +310,10 @@ export async function setActiveResumeId(id: string): Promise<void> {
  * Resolve the resume that reads should use, repairing a missing or stale
  * selection on the way.
  *
- * `activeResumeId` is only ever written by the Dashboard — on create, explicit
- * switch, import, and delete — so it can be absent while resumes exist. The
- * popup used to paper over that with a display-only fallback to the first
+ * `activeResumeId` is updated on explicit switches, creation, import, and
+ * deletion. It can be absent while resumes exist.
+ *
+ * The popup used to paper over that with a display-only fallback to the first
  * resume, while the fill path had no fallback at all and silently ran against
  * an empty profile. The result was the worst possible pairing: a popup showing
  * a healthy completion bar next to fills that produced almost nothing.
