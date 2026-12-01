@@ -280,4 +280,20 @@ export const tr = {
   'toolbar.hidden': 'Araç çubuğu bu sayfada gizlendi — yenileyince geri gelir.',
   'savedPages.fields.title': 'Bu taslak {n} alan içeriyor',
   'savedPages.memory.fields.title': 'Bu hafızada {n} alan var',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': 'Profil',
+  'nav.group.memory': 'Form Hafızası',
+  'popup.importResume': 'PDF / Word Özgeçmiş İçe Aktar',
+  'popup.switchProfile': 'Profil değiştir',
+  'capture.menu.draft.desc': 'Bu sayfayı 30 gün boyunca sakla',
+  'capture.menu.writeback.desc': 'Düzenlemeleri etkin profile kaydet',
+  'capture.menu.memory.desc': 'Yanıtları diğer sitelerde yeniden kullan',
+  'dashboard.onboarding.title': 'Özgeçmişinizle daha hızlı başlayın',
+  'dashboard.onboarding.desc': 'Profilinizi otomatik doldurmak için PDF veya Word yükleyin ya da aşağıdan doldurun.',
+  'dashboard.importCta': 'Özgeçmiş / Yedek İçe Aktar',
+  'savedPages.search.placeholder': 'URL, soru veya değere göre filtrele...',
+  'savedPages.search.empty': 'Eşleşen kayıt yok',
+  'bubble.locate': 'Alana git',
+  'array.empty': 'Henüz eklenen kayıt yok',
 };

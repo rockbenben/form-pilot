@@ -280,4 +280,20 @@ export const id = {
   'toolbar.hidden': 'Toolbar disembunyikan di halaman ini — muat ulang untuk memunculkannya lagi.',
   'savedPages.fields.title': 'Draf ini berisi {n} kolom',
   'savedPages.memory.fields.title': 'Memori ini berisi {n} field',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': 'Profil',
+  'nav.group.memory': 'Memori Isian',
+  'popup.importResume': 'Impor Resume PDF / Word',
+  'popup.switchProfile': 'Ganti profil',
+  'capture.menu.draft.desc': 'Simpan halaman ini selama 30 hari',
+  'capture.menu.writeback.desc': 'Sinkronkan ubahan ke profil aktif',
+  'capture.menu.memory.desc': 'Gunakan ulang jawaban di situs lain',
+  'dashboard.onboarding.title': 'Mulai lebih cepat dengan resume',
+  'dashboard.onboarding.desc': 'Unggah file PDF atau Word untuk mengisi profil otomatis, atau isi langsung di bawah.',
+  'dashboard.importCta': 'Impor Resume / Cadangan',
+  'savedPages.search.placeholder': 'Cari URL, pertanyaan, atau nilai...',
+  'savedPages.search.empty': 'Tidak ada catatan yang cocok',
+  'bubble.locate': 'Gulir ke kolom',
+  'array.empty': 'Belum ada data ditambahkan',
 };

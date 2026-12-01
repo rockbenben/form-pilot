@@ -1,15 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { CloseIcon } from '@/lib/ui/icons';
 
-/**
- * The one dialog shell.
- *
- * The profile-delete box already did this properly — `role=dialog`, a label,
- * focus landing on the first control, Escape closing it, focus handed back on
- * the way out. The import box and the clear-all confirmation did none of it:
- * focus stayed on the page behind and Escape did nothing. Rather than three
- * half-dialogs that each forget a different piece, they share this one.
- */
 export default function Dialog({
   title, body, children, footer, onClose, dismissLabel, width = 'w-80',
 }: {
@@ -19,7 +10,7 @@ export default function Dialog({
   children?: React.ReactNode;
   footer?: React.ReactNode;
   onClose: () => void;
-  /** Shows a header ×; pass the localised 「关闭」. */
+  /** Shows a header close button; pass the localized close label. */
   dismissLabel?: string;
   width?: string;
 }) {
@@ -50,7 +41,7 @@ export default function Dialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px] p-4"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
@@ -58,9 +49,9 @@ export default function Dialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`${width} max-w-full rounded-lg border border-line bg-sunken shadow-xl overflow-hidden`}
+        className={`${width} max-w-full rounded-xl border border-line bg-canvas shadow-2xl overflow-hidden`}
       >
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-line">
+        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-line">
           <h2 id={titleId} className="text-sm font-semibold text-ink">{title}</h2>
           {dismissLabel ? (
             <button
@@ -73,15 +64,15 @@ export default function Dialog({
           ) : null}
         </div>
 
-        {children ?? (body ? <div className="px-4 py-3 space-y-2 text-xs leading-relaxed text-ink">{body}</div> : null)}
+        {children ?? (body ? <div className="px-5 py-4 space-y-2 text-xs leading-relaxed text-ink">{body}</div> : null)}
 
-        {footer ? <div className="px-4 py-3 flex justify-end gap-2 border-t border-line">{footer}</div> : null}
+        {footer ? <div className="px-5 py-3.5 flex justify-end gap-2 border-t border-line bg-sunken/60">{footer}</div> : null}
       </div>
     </div>
   );
 }
 
-/** The two buttons every confirm/cancel dialog ends with, in Chrome's order. */
+/** Confirm/cancel dialog footer actions. */
 export function DialogActions({
   cancelLabel, confirmLabel, onConfirm, onCancel, confirmIsDanger = true, disabled,
 }: {
@@ -96,14 +87,14 @@ export function DialogActions({
     <>
       <button
         onClick={onCancel}
-        className="fp-focus px-3 py-1.5 rounded-full text-xs text-ink hover:bg-fill transition-colors"
+        className="fp-focus px-3.5 py-1.5 rounded-full text-xs font-medium text-ink hover:bg-fill transition-colors"
       >
         {cancelLabel}
       </button>
       <button
         onClick={onConfirm}
         disabled={disabled}
-        className={`fp-focus px-3 py-1.5 rounded-full text-xs font-medium transition-colors disabled:opacity-50 ${
+        className={`fp-focus px-4 py-1.5 rounded-full text-xs font-medium transition-colors disabled:opacity-50 ${
           confirmIsDanger
             ? 'bg-danger text-on-primary hover:bg-danger/90'
             : 'bg-primary text-on-primary hover:bg-primary-hover'

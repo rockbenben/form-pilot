@@ -280,4 +280,20 @@ export const it = {
   'toolbar.hidden': 'Barra nascosta in questa pagina; ricarica per riaverla.',
   'savedPages.fields.title': 'Questa bozza contiene {n} campo|||Questa bozza contiene {n} campi',
   'savedPages.memory.fields.title': 'Questa memoria contiene {n} campo|||Questa memoria contiene {n} campi',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': 'Profilo',
+  'nav.group.memory': 'Memoria moduli',
+  'popup.importResume': 'Importa CV PDF / Word',
+  'popup.switchProfile': 'Cambia profilo',
+  'capture.menu.draft.desc': 'Salva questa pagina per 30 giorni',
+  'capture.menu.writeback.desc': 'Sincronizza le modifiche nel profilo',
+  'capture.menu.memory.desc': 'Riutilizza le risposte su altri siti',
+  'dashboard.onboarding.title': 'Inizia più velocemente con il tuo CV',
+  'dashboard.onboarding.desc': 'Carica un file PDF o Word per precompilare il profilo, oppure compila qui sotto.',
+  'dashboard.importCta': 'Importa CV / backup',
+  'savedPages.search.placeholder': 'Filtra per URL, domanda o valore...',
+  'savedPages.search.empty': 'Nessuna voce corrispondente',
+  'bubble.locate': 'Vai al campo',
+  'array.empty': 'Nessun elemento ancora aggiunto',
 };

@@ -279,4 +279,20 @@ export const en = {
   'toolbar.hidden': 'Toolbar hidden on this page — reload brings it back',
   'savedPages.fields.title': 'This draft contains {n} field|||This draft contains {n} fields',
   'savedPages.memory.fields.title': 'This memory contains {n} field|||This memory contains {n} fields',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': 'Profile',
+  'nav.group.memory': 'Fill Memory',
+  'popup.importResume': 'Import PDF / Word Resume',
+  'popup.switchProfile': 'Switch profile',
+  'capture.menu.draft.desc': 'Snapshot this page for 30 days',
+  'capture.menu.writeback.desc': 'Sync edits back to active profile',
+  'capture.menu.memory.desc': 'Reuse answers across job sites',
+  'dashboard.onboarding.title': 'Start faster with your resume',
+  'dashboard.onboarding.desc': 'Drop a PDF or Word file to pre-fill your profile, or fill in the fields below.',
+  'dashboard.importCta': 'Import Resume / Backup',
+  'savedPages.search.placeholder': 'Filter by URL, question, or value...',
+  'savedPages.search.empty': 'No matching records',
+  'bubble.locate': 'Scroll to field',
+  'array.empty': 'Nothing added yet',
 };

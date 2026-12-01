@@ -3,6 +3,7 @@ import type { WorkEntry } from '@/lib/storage/types';
 import { FormField, MonthField, EndDateField } from '../FormField';
 import ArraySection from '../ArraySection';
 import { useI18n } from '@/lib/i18n';
+import { isPresent } from '@/lib/present-date';
 
 interface WorkProps {
   data: WorkEntry[];
@@ -33,15 +34,26 @@ export default function WorkSection({ data, onChange }: WorkProps) {
     return `${t('work.title')} ${index + 1}`;
   };
 
+  const getSubtitle = (entry: WorkEntry): string =>
+    [entry.department, entry.location].filter(Boolean).join(' · ');
+
+  const getMeta = (entry: WorkEntry): string => {
+    const end = isPresent(entry.endDate) ? t('date.present') : entry.endDate;
+    if (entry.startDate && end) return `${entry.startDate} – ${end}`;
+    return entry.startDate || end || '';
+  };
+
   return (
     <ArraySection<WorkEntry>
       items={data}
       onUpdate={onChange}
       createEmpty={createEmptyWork}
       getTitle={getTitle}
+      getSubtitle={getSubtitle}
+      getMeta={getMeta}
       renderItem={(item, patch) => (
         <div>
-          <div className="grid grid-cols-2 gap-x-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
             <FormField
               label={t('work.company')}
               value={item.company}

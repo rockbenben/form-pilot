@@ -1,10 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { EditIcon, CloseIcon, PlusIcon } from '@/lib/ui/icons';
+import {
+  ChevronDownIcon,
+  CloseIcon,
+  DownloadIcon,
+  EditIcon,
+  PlusIcon,
+} from '@/lib/ui/icons';
 import Dialog, { DialogActions } from './Dialog';
 import type { Resume } from '@/lib/storage/types';
 import { useI18n } from '@/lib/i18n';
 import { successorAfterDelete } from '@/lib/storage/resume-store';
 import { countFields } from '@/lib/storage/resume-utils';
+import { STATUS_COLORS } from '@/lib/ui/field-status';
 
 interface ResumeSelectorProps {
   resumes: Resume[];
@@ -13,6 +20,7 @@ interface ResumeSelectorProps {
   onCreate: () => void;
   onDelete: (id: string) => void;
   onRename: (id: string, newName: string) => void;
+  onExport?: () => void;
 }
 
 export default function ResumeSelector({
@@ -22,12 +30,20 @@ export default function ResumeSelector({
   onCreate,
   onDelete,
   onRename,
+  onExport,
 }: ResumeSelectorProps) {
   const { t } = useI18n();
+  const [open, setOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Resume | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const active = resumes.find((r) => r.meta.id === activeId) ?? resumes[0] ?? null;
+  const stats = active ? countFields(active) : null;
+  const pct = stats && stats.total > 0 ? Math.round((stats.filled / stats.total) * 100) : 0;
 
   useEffect(() => {
     if (editingId && inputRef.current) {
@@ -36,13 +52,29 @@ export default function ResumeSelector({
     }
   }, [editingId]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setEditingId(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !editingId) {
+        e.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, editingId]);
 
-  /**
-   * Relies on React firing the previous input's onBlur → commit → setState
-   * BEFORE the next event (dblclick/click) that triggers beginRename. The
-   * blur handler commits A's edit and clears editingId; by the time
-   * beginRename runs, the state is already flushed.
-   */
   function commitRename() {
     if (!editingId) return;
     const name = draftName.trim();
@@ -64,75 +96,155 @@ export default function ResumeSelector({
   }
 
   return (
-    // The strip used to carry its own border-b while sitting inside a header that
-    // already had one, and its chips wrapped into a second row — two baselines and
-    // a two-row header for what is one line of controls.
-    <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
-      {resumes.map((r) => {
-        const isActive = activeId === r.meta.id;
-        const isEditing = editingId === r.meta.id;
-        return (
-          <div
-            key={r.meta.id}
-            className={`flex items-center gap-0.5 rounded-full h-7 whitespace-nowrap transition-colors
-              ${isActive
-                ? 'bg-primary-hover text-on-primary'
-                : 'bg-fill text-ink2 hover:bg-fill-hover hover:text-ink'
-              }`}
+    <div ref={containerRef} className="relative">
+      {/* Active profile summary card / dropdown trigger */}
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-label={t('popup.switchProfile')}
+        onClick={() => setOpen((v) => !v)}
+        className="fp-focus w-full rounded-xl border border-line bg-sunken/80 hover:bg-fill/70 p-3 text-start transition-colors"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-ink2">{t('popup.currentResume')}</div>
+            <div className="text-sm font-semibold text-ink truncate mt-0.5">
+              {active ? (active.meta.name || t('resume.default')) : t('popup.noResume')}
+            </div>
+          </div>
+          <span
+            className="text-ink2 shrink-0 transition-transform"
+            style={{ transform: open ? 'rotate(180deg)' : undefined }}
           >
-            {isEditing ? (
-              <input
-                ref={inputRef}
-                type="text"
-                value={draftName}
-                onChange={(e) => setDraftName(e.target.value)}
-                onBlur={commitRename}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') { e.preventDefault(); commitRename(); }
-                  if (e.key === 'Escape') { e.preventDefault(); cancelRename(); }
-                }}
-                maxLength={40}
-                className="px-2 py-1 text-xs bg-sunken text-ink border border-primary rounded-lg outline-none w-32"
-              />
-            ) : (
-              <>
-                <button
-                  onClick={() => onSelect(r.meta.id)}
-                  onDoubleClick={() => beginRename(r)}
-                  title={t('resume.hint')}
-                  className="fp-focus px-3 h-7 text-xs"
+            <ChevronDownIcon size={16} />
+          </span>
+        </div>
+
+        {stats && (
+          <div className="mt-2.5">
+            <div className="flex h-1.5 gap-px rounded-full overflow-hidden bg-fill">
+              {[
+                { key: 'filled', n: stats.filled, color: STATUS_COLORS.filled },
+                { key: 'missing', n: stats.total - stats.filled, color: STATUS_COLORS.empty },
+              ].map((s) =>
+                s.n === 0 ? null : (
+                  <div
+                    key={s.key}
+                    style={{ width: `${(s.n / stats.total) * 100}%`, backgroundColor: s.color }}
+                  />
+                ),
+              )}
+            </div>
+            <div className="mt-1.5 flex items-center justify-between text-[11px] text-ink2 tabular-nums">
+              <span>{stats.filled}/{stats.total} {t('popup.stat.filled')}</span>
+              <span className="font-semibold text-ink">{pct}%</span>
+            </div>
+          </div>
+        )}
+      </button>
+
+      {/* Dropdown list */}
+      {open && (
+        <div
+          role="listbox"
+          className="absolute start-0 end-0 top-full mt-1.5 z-30 rounded-xl border border-line bg-canvas shadow-xl p-1.5"
+        >
+          <div className="max-h-56 overflow-y-auto space-y-0.5">
+            {resumes.map((r) => {
+              const isActive = activeId === r.meta.id;
+              const isEditing = editingId === r.meta.id;
+              const rStats = countFields(r);
+              return (
+                <div
+                  key={r.meta.id}
+                  className={`group flex items-center gap-1 rounded-lg px-2 py-1.5 transition-colors ${
+                    isActive ? 'bg-tint text-link' : 'hover:bg-sunken text-ink'
+                  }`}
                 >
-                  {r.meta.name || t('resume.default')}
-                </button>
-                <button
-                  onClick={(e) => { e.stopPropagation(); beginRename(r); }}
-                  title={t('resume.rename')}
-                  aria-label={`${t('resume.rename')}：${r.meta.name || t('resume.default')}`}
-                  className={`fp-focus w-7 h-7 inline-flex items-center justify-center transition-opacity
-                    ${isActive ? 'text-on-primary opacity-80 hover:opacity-100' : 'text-ink2 hover:text-ink hover:bg-fill'}`}
-                >
-                  <EditIcon size={14} />
-                </button>
-                <button
-                  onClick={(e) => { e.stopPropagation(); setPendingDelete(r); }}
-                  aria-label={`${t('resume.delete')}：${r.meta.name || t('resume.default')}`}
-                  className={`fp-focus w-7 h-7 inline-flex items-center justify-center me-1 transition-opacity
-                    ${isActive ? 'text-on-primary opacity-80 hover:opacity-100' : 'text-ink2 hover:text-danger hover:bg-danger-bg'}`}
-                  title={t('resume.delete')}
-                >
-                  <CloseIcon size={14} />
-                </button>
-              </>
+                  {isEditing ? (
+                    <input
+                      ref={inputRef}
+                      type="text"
+                      value={draftName}
+                      onChange={(e) => setDraftName(e.target.value)}
+                      onBlur={commitRename}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') { e.preventDefault(); commitRename(); }
+                        if (e.key === 'Escape') { e.preventDefault(); cancelRename(); }
+                      }}
+                      maxLength={40}
+                      className="fp-input py-1 px-2 text-xs flex-1"
+                    />
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={isActive}
+                        onClick={() => { onSelect(r.meta.id); setOpen(false); }}
+                        onDoubleClick={() => beginRename(r)}
+                        title={t('resume.hint')}
+                        className="fp-focus flex-1 min-w-0 text-start flex items-center gap-2 py-0.5"
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            isActive ? 'bg-primary' : 'border border-ink3'
+                          }`}
+                        />
+                        <span className={`truncate text-xs ${isActive ? 'font-semibold text-link' : 'text-ink'}`}>
+                          {r.meta.name || t('resume.default')}
+                        </span>
+                        <span className="ms-auto text-[11px] text-ink3 tabular-nums shrink-0">
+                          {rStats.filled}/{rStats.total}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); beginRename(r); }}
+                        title={t('resume.rename')}
+                        aria-label={`${t('resume.rename')}：${r.meta.name || t('resume.default')}`}
+                        className="fp-focus w-6 h-6 rounded-full inline-flex items-center justify-center text-ink2 hover:text-ink hover:bg-fill shrink-0"
+                      >
+                        <EditIcon size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setOpen(false); setPendingDelete(r); }}
+                        title={t('resume.delete')}
+                        aria-label={`${t('resume.delete')}：${r.meta.name || t('resume.default')}`}
+                        className="fp-focus w-6 h-6 rounded-full inline-flex items-center justify-center text-ink2 hover:text-danger hover:bg-danger-bg shrink-0"
+                      >
+                        <CloseIcon size={12} />
+                      </button>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-1.5 pt-1.5 border-t border-line flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => { onCreate(); setOpen(false); }}
+              className="fp-focus flex-1 py-1.5 px-2.5 rounded-lg text-xs font-medium text-link hover:bg-tint transition-colors inline-flex items-center justify-center gap-1"
+            >
+              <PlusIcon size={13} />{t('resume.new')}
+            </button>
+            {onExport && active && (
+              <button
+                type="button"
+                onClick={() => { onExport(); setOpen(false); }}
+                className="fp-focus py-1.5 px-2.5 rounded-lg text-xs font-medium text-ink2 hover:text-ink hover:bg-sunken transition-colors inline-flex items-center justify-center gap-1"
+              >
+                <DownloadIcon size={13} />{t('status.export')}
+              </button>
             )}
           </div>
-        );
-      })}
-      <button
-        onClick={onCreate}
-        className="fp-focus px-3 h-7 text-xs rounded-full bg-fill text-ink2 hover:bg-fill-hover hover:text-link whitespace-nowrap transition-colors inline-flex items-center"
-      >
-        <PlusIcon size={13} />{t('resume.new')}
-      </button>
+        </div>
+      )}
 
       {pendingDelete && (
         <DeleteDialog
@@ -146,16 +258,6 @@ export default function ResumeSelector({
   );
 }
 
-/**
- * Deleting a profile destroys work the user cannot get back, so it asks in
- * words rather than by mode-switching a 12px 「×」 into a 「?」 that silently
- * reverted after three seconds — a confirmation nobody could read, on a
- * control nobody could aim at, next to the rename pencil.
- *
- * It names the profile, says how much is in it, and names the profile that
- * takes over, because deleting the active one switches you somewhere else and
- * that used to happen with nothing on screen saying so.
- */
 function DeleteDialog({
   resume,
   successor,

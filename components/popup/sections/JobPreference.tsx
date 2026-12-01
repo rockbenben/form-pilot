@@ -13,7 +13,7 @@ export default function JobPreferenceSection({ data, onChange }: JobPreferencePr
   const { t, locale } = useI18n();
 
   return (
-    <div>
+    <div className="fp-card p-5">
       <TagListField
         label={t('jobPref.positions')}
         tags={data.positions}
@@ -26,20 +26,19 @@ export default function JobPreferenceSection({ data, onChange }: JobPreferencePr
         onChange={(v) => onChange({ industries: v })}
         placeholder={t('tag.placeholder')}
       />
-      <FormField
-        label={t('jobPref.salaryRange')}
-        value={data.salaryRange}
-        onChange={(v) => onChange({ salaryRange: v })}
-      />
-      <FormField
-        label={t('jobPref.jobType')}
-        value={data.jobType}
-        onChange={(v) => onChange({ jobType: v })}
-        suggestions={enumSuggestions('jobPref.jobType', locale)}
-      />
-      {/* 到岗时间 holds whatever the user typed — 「一周内」, 「下月初」, a date.
-          A native `type="date"` box reads such a value as empty and writes the
-          emptiness back on the next edit, so the box has to be text. */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 mt-1">
+        <FormField
+          label={t('jobPref.salaryRange')}
+          value={data.salaryRange}
+          onChange={(v) => onChange({ salaryRange: v })}
+        />
+        <FormField
+          label={t('jobPref.jobType')}
+          value={data.jobType}
+          onChange={(v) => onChange({ jobType: v })}
+          suggestions={enumSuggestions('jobPref.jobType', locale)}
+        />
+      </div>
       <FormField
         label={t('jobPref.availableDate')}
         value={data.availableDate}

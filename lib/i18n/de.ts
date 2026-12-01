@@ -280,4 +280,20 @@ export const de = {
   'toolbar.hidden': 'Symbolleiste auf dieser Seite ausgeblendet — neu laden bringt sie zurück.',
   'savedPages.fields.title': 'Dieser Entwurf enthält {n} Feld|||Dieser Entwurf enthält {n} Felder',
   'savedPages.memory.fields.title': 'Diese Erinnerung enthält {n} Feld|||Diese Erinnerung enthält {n} Felder',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': 'Profil',
+  'nav.group.memory': 'Ausfüllspeicher',
+  'popup.importResume': 'PDF / Word-Lebenslauf importieren',
+  'popup.switchProfile': 'Profil wechseln',
+  'capture.menu.draft.desc': 'Seite für 30 Tage zwischenspeichern',
+  'capture.menu.writeback.desc': 'Änderungen ins Profil übernehmen',
+  'capture.menu.memory.desc': 'Antworten seitenübergreifend nutzen',
+  'dashboard.onboarding.title': 'Schneller starten mit deinem Lebenslauf',
+  'dashboard.onboarding.desc': 'Lade eine PDF- oder Word-Datei hoch oder fülle die Felder unten direkt aus.',
+  'dashboard.importCta': 'Lebenslauf / Backup importieren',
+  'savedPages.search.placeholder': 'Nach URL, Frage oder Wert filtern...',
+  'savedPages.search.empty': 'Keine passenden Einträge',
+  'bubble.locate': 'Zum Feld scrollen',
+  'array.empty': 'Noch keine Einträge vorhanden',
 };

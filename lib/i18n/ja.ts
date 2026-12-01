@@ -280,4 +280,20 @@ export const ja = {
   'toolbar.hidden': 'このページではツールバーを非表示にしました。再読み込みで戻ります。',
   'savedPages.fields.title': 'この下書きには {n} 件の項目があります',
   'savedPages.memory.fields.title': 'この記憶には {n} 件の項目があります',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': 'プロフィール',
+  'nav.group.memory': '入力履歴',
+  'popup.importResume': 'PDF / Word 履歴書を取り込む',
+  'popup.switchProfile': 'プロフィール切替',
+  'capture.menu.draft.desc': 'このページを 30 日間保存',
+  'capture.menu.writeback.desc': '編集内容をプロフィールに反映',
+  'capture.menu.memory.desc': '回答を他サイトでも再利用',
+  'dashboard.onboarding.title': '履歴書からすばやく作成',
+  'dashboard.onboarding.desc': 'PDF または Word を読み込むと主要項目を自動入力できます。下のフォームで直接編集もできます。',
+  'dashboard.importCta': '履歴書 / バックアップを取り込む',
+  'savedPages.search.placeholder': 'URL・質問・保存値で絞り込み…',
+  'savedPages.search.empty': '一致する記録がありません',
+  'bubble.locate': '入力欄へスクロール',
+  'array.empty': 'まだ登録されていません',
 };

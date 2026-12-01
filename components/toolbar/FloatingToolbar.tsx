@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { BoltIcon, SaveIcon, CloseIcon } from '@/lib/ui/icons';
+import { BoltIcon, SaveIcon, CloseIcon, DragHandleIcon } from '@/lib/ui/icons';
 
 interface FloatingToolbarProps {
   /** Called when user drags toolbar to a new position (delta from initial). */
@@ -28,12 +28,10 @@ export default function FloatingToolbar({
   t,
 }: FloatingToolbarProps) {
   const [dragging, setDragging] = useState(false);
-  // Track the last known screen position for delta calculations during drag
   const lastPos = useRef<{ x: number; y: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    // Only drag on the container itself, not buttons
     if ((e.target as HTMLElement).closest('button')) return;
     setDragging(true);
     lastPos.current = { x: e.clientX, y: e.clientY };
@@ -46,7 +44,7 @@ export default function FloatingToolbar({
     const handleMouseMove = (e: MouseEvent) => {
       if (!lastPos.current) return;
       const dx = e.clientX - lastPos.current.x;
-      const dy = lastPos.current.y - e.clientY; // inverted because bottom-anchored
+      const dy = lastPos.current.y - e.clientY;
       lastPos.current = { x: e.clientX, y: e.clientY };
       onPositionChange({ x: dx, y: dy });
     };
@@ -73,6 +71,10 @@ export default function FloatingToolbar({
       data-dragging={dragging}
       onMouseDown={handleMouseDown}
     >
+      <span className="fp-drag-handle" aria-hidden="true">
+        <DragHandleIcon size={14} />
+      </span>
+
       <button
         className="fp-btn fp-btn-primary"
         onClick={(e) => {
@@ -84,19 +86,12 @@ export default function FloatingToolbar({
         title={t('toolbar.fill')}
       >
         <BoltIcon size={15} />
-        {/* Both readings occupy the same grid cell, so the button is as wide as
-            the wider of the two and swapping them mid-fill never moves the
-            toolbar. The label used to become a bare 「…」 that no dictionary
-            contained. */}
         <span style={{ display: 'grid', textAlign: 'start' }}>
           <span style={{ gridArea: '1 / 1', visibility: filling ? 'hidden' : 'visible' }}>{t('toolbar.fill')}</span>
           <span style={{ gridArea: '1 / 1', visibility: filling ? 'visible' : 'hidden' }}>{t('popup.filling')}</span>
         </span>
       </button>
 
-      {/* The tally is a reading, not a verdict: it used to wear a warning
-          triangle whenever anything was missing, so a normal 8/11 read as an
-          error. The bar is the same green/amber/blue language as the popup's. */}
       <button
         className="fp-chip fp-chip-clickable"
         onClick={(e) => {

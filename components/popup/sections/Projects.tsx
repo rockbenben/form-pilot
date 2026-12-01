@@ -3,6 +3,7 @@ import type { ProjectEntry } from '@/lib/storage/types';
 import { FormField, MonthField, TagListField, EndDateField } from '../FormField';
 import ArraySection from '../ArraySection';
 import { useI18n } from '@/lib/i18n';
+import { isPresent } from '@/lib/present-date';
 
 interface ProjectsProps {
   data: ProjectEntry[];
@@ -31,15 +32,26 @@ export default function ProjectsSection({ data, onChange }: ProjectsProps) {
     return `${t('projects.title')} ${index + 1}`;
   };
 
+  const getSubtitle = (entry: ProjectEntry): string =>
+    entry.techStack.length > 0 ? entry.techStack.slice(0, 4).join(' · ') : '';
+
+  const getMeta = (entry: ProjectEntry): string => {
+    const end = isPresent(entry.endDate) ? t('date.present') : entry.endDate;
+    if (entry.startDate && end) return `${entry.startDate} – ${end}`;
+    return entry.startDate || end || '';
+  };
+
   return (
     <ArraySection<ProjectEntry>
       items={data}
       onUpdate={onChange}
       createEmpty={createEmptyProject}
       getTitle={getTitle}
+      getSubtitle={getSubtitle}
+      getMeta={getMeta}
       renderItem={(item, patch) => (
         <div>
-          <div className="grid grid-cols-2 gap-x-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
             <FormField
               label={t('projects.name')}
               value={item.name}

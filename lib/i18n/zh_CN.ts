@@ -297,4 +297,20 @@ export const zh_CN = {
   'toolbar.hidden': '工具条已在本页收起，刷新后会回来',
   'savedPages.fields.title': '这份草稿包含 {n} 个字段',
   'savedPages.memory.fields.title': '这份页面记忆包含 {n} 个字段',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': '个人资料',
+  'nav.group.memory': '填写记忆',
+  'popup.importResume': '导入 PDF / Word 简历',
+  'popup.switchProfile': '切换资料',
+  'capture.menu.draft.desc': '暂存本页内容，保留 30 天',
+  'capture.menu.writeback.desc': '将本页修改同步回当前资料',
+  'capture.menu.memory.desc': '记住答案，下次跨站自动填写',
+  'dashboard.onboarding.title': '导入简历，快速建档',
+  'dashboard.onboarding.desc': '上传 PDF 或 Word 简历即可自动提取常用字段，也可以直接在下方填写。',
+  'dashboard.importCta': '导入简历 / 备份',
+  'savedPages.search.placeholder': '搜索网址、问题名或已存内容…',
+  'savedPages.search.empty': '没有匹配的记录',
+  'bubble.locate': '定位到输入框',
+  'array.empty': '还没有添加记录',
 };

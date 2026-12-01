@@ -280,4 +280,20 @@ export const hi = {
   'toolbar.hidden': 'टूलबार इस पेज पर छिपा है — फिर से लोड करने पर वापस आएगा',
   'savedPages.fields.title': 'इस ड्राफ़्ट में {n} फ़ील्ड है|||इस ड्राफ़्ट में {n} फ़ील्ड हैं',
   'savedPages.memory.fields.title': 'इस मेमोरी में {n} फ़ील्ड है|||इस मेमोरी में {n} फ़ील्ड हैं',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': 'प्रोफ़ाइल',
+  'nav.group.memory': 'फ़ॉर्म मेमोरी',
+  'popup.importResume': 'PDF / Word बायोडाटा आयात करें',
+  'popup.switchProfile': 'प्रोफ़ाइल बदलें',
+  'capture.menu.draft.desc': 'इस पृष्ठ का स्नैपशॉट 30 दिनों तक सहेजें',
+  'capture.menu.writeback.desc': 'बदलाव सक्रिय प्रोफ़ाइल में सहेजें',
+  'capture.menu.memory.desc': 'अन्य जॉब साइटों पर उत्तर पुनः उपयोग करें',
+  'dashboard.onboarding.title': 'अपने बायोडाटा से तेज़ी से शुरू करें',
+  'dashboard.onboarding.desc': 'प्रोफ़ाइल स्वतः भरने के लिए PDF या Word फ़ाइल चुनें, या नीचे सीधे भरें।',
+  'dashboard.importCta': 'बायोडाटा / बैकअप आयात करें',
+  'savedPages.search.placeholder': 'URL, प्रश्न या मान से फ़िल्टर करें...',
+  'savedPages.search.empty': 'कोई मिलता-जुलता रिकॉर्ड नहीं',
+  'bubble.locate': 'फ़ील्ड पर जाएं',
+  'array.empty': 'अभी तक कोई रिकॉर्ड नहीं जोड़ा गया',
 };

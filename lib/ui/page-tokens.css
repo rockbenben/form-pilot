@@ -1,63 +1,64 @@
 /*
- * Chrome-native design tokens for the page surfaces (popup, dashboard).
+ * Editorial Stationery / Crisp Cobalt design tokens for the page surfaces
+ * (popup, dashboard).
  * The injected Shadow-DOM twin lives in lib/ui/inject-css.ts; both define the
  * same --fp-* variables, and DESIGN.md is the contract they implement.
- * `prefers-color-scheme` here follows the browser theme, like chrome:// pages.
+ * `prefers-color-scheme` follows the browser theme.
  */
 :root {
   --fp-canvas: #ffffff;
-  --fp-sunken: #f8f9fa;
-  --fp-fill: #f1f3f4;
-  --fp-fill-hover: #e8eaed;
-  --fp-line: #dadce0;
-  --fp-ink: #202124;
-  --fp-ink2: #5f6368;
-  --fp-ink3: #70757a;
-  --fp-primary: #1a73e8;
-  --fp-primary-hover: #1967d2;
+  --fp-sunken: #f6f7f9;
+  --fp-fill: #eef1f5;
+  --fp-fill-hover: #e4e8ef;
+  --fp-line: #e2e6ed;
+  --fp-ink: #111827;
+  --fp-ink2: #4b5563;
+  --fp-ink3: #6b7280;
+  --fp-primary: #2563eb;
+  --fp-primary-hover: #1d4ed8;
   --fp-on-primary: #ffffff;
-  --fp-link: #1967d2;
-  --fp-tint: #e8f0fe;
-  --fp-success: #188038;
-  --fp-success-bg: #e6f4ea;
-  --fp-warning: #b06000;
-  --fp-warn-bg: #fef7e0;
-  --fp-warn-line: #f3e4c0;
-  --fp-danger: #d93025;
-  --fp-danger-bg: #fce8e6;
-  --fp-danger-line: #f6cfcb;
-  --fp-filled: #188038;
-  --fp-uncertain: #b06000;
-  --fp-empty: #1a73e8;
-  --fp-unrecognized: #d93025;
+  --fp-link: #1d4ed8;
+  --fp-tint: #eff6ff;
+  --fp-success: #15803d;
+  --fp-success-bg: #ecfdf3;
+  --fp-warning: #b45309;
+  --fp-warn-bg: #fffbeb;
+  --fp-warn-line: #fde68a;
+  --fp-danger: #dc2626;
+  --fp-danger-bg: #fef2f2;
+  --fp-danger-line: #fecaca;
+  --fp-filled: #15803d;
+  --fp-uncertain: #b45309;
+  --fp-empty: #2563eb;
+  --fp-unrecognized: #dc2626;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --fp-canvas: #202124;
-    --fp-sunken: #292a2d;
-    --fp-fill: #35363a;
-    --fp-fill-hover: #3c4043;
-    --fp-line: #5f6368;
-    --fp-ink: #e8eaed;
-    --fp-ink2: #9aa0a6;
-    --fp-ink3: #8e918f;
-    --fp-primary: #8ab4f8;
-    --fp-primary-hover: #a8c7fa;
-    --fp-on-primary: #0b1420;
-    --fp-link: #8ab4f8;
-    --fp-tint: rgba(138, 180, 248, .16);
-    --fp-success: #81c995;
-    --fp-success-bg: rgba(129, 201, 149, .14);
-    --fp-warning: #fdd663;
-    --fp-warn-bg: rgba(253, 214, 99, .14);
-    --fp-warn-line: rgba(253, 214, 99, .3);
-    --fp-danger: #f28b82;
-    --fp-danger-bg: rgba(242, 139, 130, .14);
-    --fp-danger-line: rgba(242, 139, 130, .3);
-    --fp-filled: #81c995;
-    --fp-uncertain: #fdd663;
-    --fp-empty: #8ab4f8;
-    --fp-unrecognized: #f28b82;
+    --fp-canvas: #181b22;
+    --fp-sunken: #111318;
+    --fp-fill: #252a35;
+    --fp-fill-hover: #2e3442;
+    --fp-line: #333a49;
+    --fp-ink: #f1f5f9;
+    --fp-ink2: #9ca3af;
+    --fp-ink3: #8b93a1;
+    --fp-primary: #60a5fa;
+    --fp-primary-hover: #93c5fd;
+    --fp-on-primary: #0b1220;
+    --fp-link: #60a5fa;
+    --fp-tint: rgba(96, 165, 250, .15);
+    --fp-success: #4ade80;
+    --fp-success-bg: rgba(74, 222, 128, .13);
+    --fp-warning: #fbbf24;
+    --fp-warn-bg: rgba(251, 191, 36, .14);
+    --fp-warn-line: rgba(251, 191, 36, .30);
+    --fp-danger: #f87171;
+    --fp-danger-bg: rgba(248, 113, 113, .14);
+    --fp-danger-line: rgba(248, 113, 113, .30);
+    --fp-filled: #4ade80;
+    --fp-uncertain: #fbbf24;
+    --fp-empty: #60a5fa;
+    --fp-unrecognized: #f87171;
   }
 }
 
@@ -88,39 +89,34 @@
 }
 
 /*
- * The two control classes every page surface shares.
- *
- * They exist because the same input box was written out three different ways
- * (sunken / fill / a third in SavedPages) and the focus ring only existed in
- * the popup: a real Tab walk through the dashboard found `outline: none` on all
- * 21 inputs and the browser's 1px default on every button. One definition here
- * is what keeps the next section from inventing a fourth variant.
- *
- * Focus is an outline rather than the border swap DESIGN.md used to name: a
- * 2px border change reflows the field's inner text by a pixel mid-typing.
+ * Shared surface & control classes across popup and dashboard.
+ * Keep a fixed 1px border on .fp-input so focus never reflows text mid-typing.
  */
 .fp-input {
   width: 100%;
-  background: var(--fp-fill);
-  border: 1px solid transparent;
+  background: var(--fp-sunken);
+  border: 1px solid var(--fp-line);
   border-radius: 8px;
-  padding: 6px 10px;
+  padding: 8px 11px;
   font-size: 14px;
+  line-height: 1.4;
   color: var(--fp-ink);
-  transition: background-color .12s ease;
+  transition: background-color .15s ease, border-color .15s ease;
 }
-.fp-input::placeholder { color: var(--fp-ink2); opacity: 1; }
-.fp-input:hover { background: var(--fp-fill-hover); }
+.fp-input::placeholder { color: var(--fp-ink3); opacity: 1; }
+.fp-input:hover {
+  background: var(--fp-canvas);
+  border-color: var(--fp-ink3);
+}
+.fp-input:focus,
 .fp-input:focus-visible {
+  background: var(--fp-canvas);
   outline: 2px solid var(--fp-primary);
   outline-offset: 1px;
 }
-/* A native date/month control never matches :focus-visible: the browser keeps
-   the focus on one of its inner segments, so the outer element only reports
-   :focus-within. Without this rule the calendar fields are the two inputs on
-   the page with no ring at all — measured as station 35 of the Tab walk. */
 .fp-input[type="date"]:focus-within,
 .fp-input[type="month"]:focus-within {
+  background: var(--fp-canvas);
   outline: 2px solid var(--fp-primary);
   outline-offset: 1px;
 }
@@ -129,11 +125,18 @@
   outline-offset: 2px;
 }
 
-/* Small section label in Chrome's idiom. `lang` is what makes the letter-spacing
-   conditional: it only means something to a Latin alphabet. In CJK it punches
-   holes between characters; in Arabic it pulls the cursive joining apart (each
-   letter falls back to its isolated form), and in Devanagari and Thai it breaks
-   the conjuncts and stacked vowel marks. */
+.fp-card {
+  background: var(--fp-canvas);
+  border: 1px solid var(--fp-line);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+}
+@media (prefers-color-scheme: dark) {
+  .fp-card {
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+  }
+}
+
 .fp-caps {
   font-size: 11px;
   font-weight: 600;

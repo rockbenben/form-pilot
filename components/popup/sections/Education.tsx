@@ -3,6 +3,7 @@ import type { EducationEntry } from '@/lib/storage/types';
 import { FormField, MonthField, TagListField, EndDateField } from '../FormField';
 import ArraySection from '../ArraySection';
 import { useI18n } from '@/lib/i18n';
+import { isPresent } from '@/lib/present-date';
 
 interface EducationProps {
   data: EducationEntry[];
@@ -34,15 +35,28 @@ export default function EducationSection({ data, onChange }: EducationProps) {
     return `${t('education.title')} ${index + 1}`;
   };
 
+  const getSubtitle = (entry: EducationEntry): string =>
+    [entry.major, entry.gpa ? `GPA ${entry.gpa}${entry.gpaScale ? `/${entry.gpaScale}` : ''}` : '']
+      .filter(Boolean)
+      .join(' · ');
+
+  const getMeta = (entry: EducationEntry): string => {
+    const end = isPresent(entry.endDate) ? t('date.present') : entry.endDate;
+    if (entry.startDate && end) return `${entry.startDate} – ${end}`;
+    return entry.startDate || end || '';
+  };
+
   return (
     <ArraySection<EducationEntry>
       items={data}
       onUpdate={onChange}
       createEmpty={createEmptyEducation}
       getTitle={getTitle}
+      getSubtitle={getSubtitle}
+      getMeta={getMeta}
       renderItem={(item, patch) => (
         <div>
-          <div className="grid grid-cols-2 gap-x-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
             <FormField
               label={t('education.school')}
               value={item.school}

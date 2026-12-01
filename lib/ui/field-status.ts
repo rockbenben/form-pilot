@@ -29,8 +29,8 @@ export const STATUS_COLORS: Record<FillStatus, string> = {
  * green about the same field.
  */
 export const STATUS_HEX: Record<FillStatus, string> = {
-  filled: '#188038',
-  uncertain: '#b06000',
-  empty: '#1a73e8',
-  unrecognized: '#d93025',
+  filled: '#15803d',
+  uncertain: '#b45309',
+  empty: '#2563eb',
+  unrecognized: '#dc2626',
 };

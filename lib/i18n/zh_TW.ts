@@ -279,4 +279,20 @@ export const zh_TW = {
   'toolbar.hidden': '工具條已在本頁收起，重新整理後會回來',
   'savedPages.fields.title': '這份草稿包含 {n} 個欄位',
   'savedPages.memory.fields.title': '這份頁面記憶包含 {n} 個欄位',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': '個人資料',
+  'nav.group.memory': '填寫記憶',
+  'popup.importResume': '匯入 PDF / Word 履歷',
+  'popup.switchProfile': '切換資料',
+  'capture.menu.draft.desc': '暫存本頁內容，保留 30 天',
+  'capture.menu.writeback.desc': '將本頁修改同步回目前資料',
+  'capture.menu.memory.desc': '記住答案，下次跨站自動填寫',
+  'dashboard.onboarding.title': '匯入履歷，快速建檔',
+  'dashboard.onboarding.desc': '上傳 PDF 或 Word 履歷即可自動擷取常用欄位，也可直接在下方填寫。',
+  'dashboard.importCta': '匯入履歷 / 備份',
+  'savedPages.search.placeholder': '搜尋網址、問題或已存內容…',
+  'savedPages.search.empty': '沒有符合的紀錄',
+  'bubble.locate': '定位到輸入框',
+  'array.empty': '尚未新增紀錄',
 };

@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { StarIcon, EditIcon, TrashIcon, PlusIcon } from '@/lib/ui/icons';
+import {
+  ChevronDownIcon,
+  EditIcon,
+  GlobeIcon,
+  PlusIcon,
+  SearchIcon,
+  StarIcon,
+  TrashIcon,
+} from '@/lib/ui/icons';
 import Dialog, { DialogActions } from '../Dialog';
 import type { DraftSnapshot, PageMemoryEntry, CapturedField } from '@/lib/capture/types';
 import type { FormEntry, FieldCandidate } from '@/lib/storage/form-store';
@@ -37,12 +45,12 @@ function FieldTable({ rows, caption }: { rows: Array<{ label: string; value: str
     return <div className="text-ink2 text-xs py-2">—</div>;
   }
   return (
-    <>
-      {caption && <div className="text-xs text-ink2 mt-1 mb-1">{caption}</div>}
-      <div className="bg-sunken border border-line rounded-lg p-2 space-y-1">
+    <div>
+      {caption && <div className="text-xs font-medium text-ink2 mb-2">{caption}</div>}
+      <div className="bg-sunken border border-line rounded-lg divide-y divide-line">
         {rows.map((r, i) => (
-          <div key={i} className="flex gap-2 text-xs">
-            <span className="text-ink2 shrink-0 w-32 truncate" title={r.label}>
+          <div key={i} className="flex gap-3 px-3 py-2 text-xs">
+            <span className="text-ink2 shrink-0 w-36 truncate font-medium" title={r.label}>
               {r.label || '—'}
             </span>
             <span className="text-ink break-all" title={r.value}>
@@ -51,7 +59,7 @@ function FieldTable({ rows, caption }: { rows: Array<{ label: string; value: str
           </div>
         ))}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -71,6 +79,7 @@ function pickDefault(entry: FormEntry): FieldCandidate | null {
 export default function SavedPagesSection() {
   const { t, locale } = useI18n();
   const [tab, setTab] = useState<SubTab>('drafts');
+  const [query, setQuery] = useState('');
   const [drafts, setDrafts] = useState<DraftSnapshot[]>([]);
   const [memory, setMemory] = useState<Record<string, PageMemoryEntry[]>>({});
   const [formEntries, setFormEntries] = useState<Record<string, FormEntry>>({});
@@ -78,7 +87,6 @@ export default function SavedPagesSection() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [undo, setUndo] = useState<{ label: string; restore: () => Promise<void> } | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
-  /** The page the user is looking at, in the same form drafts are keyed by. */
   const [hereUrl, setHereUrl] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -88,15 +96,10 @@ export default function SavedPagesSection() {
       .then(([tab]) => {
         if (live && tab?.url) setHereUrl(normalizeUrlForDraft(tab.url));
       })
-      .catch(() => { /* no tab to compare against; the row simply stays plain */ });
+      .catch(() => { /* no tab to compare against */ });
     return () => { live = false; };
   }, []);
 
-  /**
-   * The second door. Restoring used to live only on the badge the page shows
-   * once, which closed itself — miss it and the draft was readable here and
-   * nowhere puttable-back.
-   */
   const restoreIntoTab = async (url: string) => {
     setNotice(null);
     try {
@@ -117,12 +120,6 @@ export default function SavedPagesSection() {
       chrome.runtime.sendMessage({ type: 'LIST_FORM_ENTRIES' }),
       chrome.runtime.sendMessage({ type: 'LIST_DOMAIN_PREFS' }),
     ]);
-    // Check the shape, not just `ok`. A reply that says ok but carries the
-    // wrong `data` — a handler that returned early, a build where the store
-    // changed shape — used to land straight in state, and the next render
-    // threw on `drafts.map`. That took the section down; the surrounding
-    // error boundary now contains it, but an empty list the user can act on
-    // beats a page that will not open.
     const asArray = <X,>(v: unknown): X[] => (Array.isArray(v) ? (v as X[]) : []);
     const asRecord = <X,>(v: unknown): Record<string, X> =>
       v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, X>) : {};
@@ -143,8 +140,6 @@ export default function SavedPagesSection() {
     });
   };
 
-  // Deleting one record stays recoverable from this screen; wiping every
-  // cross-site answer is not, so only that one asks first.
   const deleteDraft = async (url: string) => {
     const snapshot = drafts.find((d) => d.url === url);
     await chrome.runtime.sendMessage({ type: 'DELETE_DRAFT', url });
@@ -158,6 +153,7 @@ export default function SavedPagesSection() {
     }
     refresh();
   };
+
   const deleteMemory = async (url: string) => {
     const entries = memory[url];
     await chrome.runtime.sendMessage({ type: 'DELETE_PAGE_MEMORY', url });
@@ -165,8 +161,6 @@ export default function SavedPagesSection() {
       setUndo({
         label: url,
         restore: async () => {
-          // PageMemoryEntry only carries signature/index/kind/value, so those
-          // are exactly what the store can put back.
           await chrome.runtime.sendMessage({
             type: 'SAVE_PAGE_MEMORY',
             url,
@@ -177,6 +171,7 @@ export default function SavedPagesSection() {
     }
     refresh();
   };
+
   const clearAllFormEntries = async () => {
     await chrome.runtime.sendMessage({ type: 'CLEAR_FORM_ENTRIES' });
     setConfirmClear(false);
@@ -184,6 +179,7 @@ export default function SavedPagesSection() {
   };
 
   const now = Date.now();
+  const q = query.trim().toLowerCase();
 
   const draftRows = (fields: CapturedField[]) =>
     fields.map((f) => ({ label: f.label, value: f.displayValue || f.value }));
@@ -197,15 +193,42 @@ export default function SavedPagesSection() {
     return (bd?.updatedAt ?? 0) - (ad?.updatedAt ?? 0);
   });
 
+  const filteredDrafts = q
+    ? drafts.filter((d) =>
+        d.url.toLowerCase().includes(q) ||
+        d.fields.some((f) => f.label.toLowerCase().includes(q) || (f.displayValue || f.value).toLowerCase().includes(q)),
+      )
+    : drafts;
+
+  const memoryEntries = Object.entries(memory);
+  const filteredMemory = q
+    ? memoryEntries.filter(([url, entries]) =>
+        url.toLowerCase().includes(q) ||
+        entries.some((e) => e.signature.toLowerCase().includes(q) || e.value.toLowerCase().includes(q)),
+      )
+    : memoryEntries;
+
+  const filteredFormEntries = q
+    ? sortedFormEntries.filter((e) =>
+        e.label.toLowerCase().includes(q) ||
+        e.candidates.some((c) => (c.displayValue ?? c.value).toLowerCase().includes(q)),
+      )
+    : sortedFormEntries;
+
+  const activeTotalCount =
+    tab === 'drafts' ? drafts.length
+      : tab === 'memory' ? memoryEntries.length
+        : sortedFormEntries.length;
+
   return (
     <div className="text-sm">
       {undo && (
-        <div className="mb-3 flex items-center justify-between gap-3 border border-line rounded-lg bg-fill px-3 py-2 text-xs text-ink">
+        <div className="mb-4 flex items-center justify-between gap-3 border border-line rounded-xl bg-canvas px-4 py-2.5 text-xs text-ink shadow-xs">
           <span className="truncate">{t('array.deleted', { name: undo.label })}</span>
           <button
             type="button"
             onClick={async () => { await undo.restore(); setUndo(null); refresh(); }}
-            className="fp-focus shrink-0 font-medium text-link hover:underline"
+            className="fp-focus shrink-0 font-semibold text-link hover:underline"
           >
             {t('dialog.undo')}
           </button>
@@ -213,15 +236,16 @@ export default function SavedPagesSection() {
       )}
 
       {notice && (
-        <div className="mb-3 rounded-lg border border-line bg-fill px-3 py-2 text-xs text-ink" role="status">
+        <div className="mb-4 rounded-xl border border-line bg-canvas px-4 py-2.5 text-xs text-ink" role="status">
           {notice}
         </div>
       )}
 
+      {/* Segmented sub-tabs */}
       {(() => {
         const TABS: Array<{ id: SubTab; label: string; count: number }> = [
           { id: 'drafts', label: t('savedPages.drafts.title'), count: drafts.length },
-          { id: 'memory', label: t('savedPages.memory.title'), count: Object.keys(memory).length },
+          { id: 'memory', label: t('savedPages.memory.title'), count: memoryEntries.length },
           { id: 'form', label: t('savedPages.form.title'), count: sortedFormEntries.length },
         ];
         const step = (dir: number) => {
@@ -231,27 +255,64 @@ export default function SavedPagesSection() {
           document.getElementById('saved-tab-' + next.id)?.focus();
         };
         return (
-          <div role="tablist" className="flex gap-2 mb-4 flex-wrap">
-            {TABS.map((x) => (
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div role="tablist" className="inline-flex rounded-xl bg-fill p-1 gap-1 flex-wrap">
+              {TABS.map((x) => {
+                const active = tab === x.id;
+                return (
+                  <button
+                    id={'saved-tab-' + x.id}
+                    key={x.id}
+                    role="tab"
+                    aria-selected={active}
+                    tabIndex={active ? 0 : -1}
+                    onClick={() => setTab(x.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+                      if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+                    }}
+                    className={`fp-focus px-3.5 py-1.5 rounded-lg text-xs transition-all inline-flex items-center gap-1.5 ${
+                      active ? 'bg-canvas text-ink font-semibold shadow-xs' : 'text-ink2 hover:text-ink'
+                    }`}
+                  >
+                    <span>{x.label}</span>
+                    <span className={`px-1.5 py-0.5 rounded-full text-[11px] tabular-nums ${
+                      active ? 'bg-tint text-link' : 'bg-canvas/70 text-ink3'
+                    }`}>
+                      {x.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {tab === 'form' && sortedFormEntries.length > 0 && (
               <button
-                id={'saved-tab-' + x.id}
-                key={x.id}
-                role="tab"
-                aria-selected={tab === x.id}
-                tabIndex={tab === x.id ? 0 : -1}
-                onClick={() => setTab(x.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
-                  if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
-                }}
-                className={'fp-focus px-3 py-1 rounded-full ' + (tab === x.id ? 'bg-tint text-link font-medium' : 'text-ink2 hover:bg-fill')}
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                className="fp-focus text-xs font-medium px-3 py-1.5 text-danger hover:bg-danger-bg border border-danger-line rounded-full transition-colors"
               >
-                {x.label} ({x.count})
+                {t('savedPages.form.clearAll')}
               </button>
-            ))}
+            )}
           </div>
         );
       })()}
+
+      {activeTotalCount > 0 && (
+        <div className="relative mb-4">
+          <span className="pointer-events-none absolute inset-y-0 start-3 flex items-center text-ink3">
+            <SearchIcon size={15} />
+          </span>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('savedPages.search.placeholder')}
+            className="fp-input ps-9 bg-canvas"
+          />
+        </div>
+      )}
 
       {tab === 'drafts' && (
         <p className="mb-3 text-xs text-ink3">{t('savedPages.drafts.ttl')}</p>
@@ -259,183 +320,195 @@ export default function SavedPagesSection() {
 
       {tab === 'drafts' && (
         drafts.length === 0 ? (
-          <div className="text-ink2">
-            {t('savedPages.drafts.empty')}
-            <p className="mt-1 text-xs text-ink3 max-w-md leading-relaxed">{t('savedPages.drafts.empty.hint')}</p>
+          <div className="fp-card p-6 text-center">
+            <div className="text-sm font-medium text-ink">{t('savedPages.drafts.empty')}</div>
+            <p className="mt-1.5 text-xs text-ink2 max-w-md mx-auto leading-relaxed">{t('savedPages.drafts.empty.hint')}</p>
           </div>
+        ) : filteredDrafts.length === 0 ? (
+          <div className="fp-card p-6 text-center text-xs text-ink2">{t('savedPages.search.empty')}</div>
         ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="text-xs text-ink2">
-              <tr>
-                <th className="text-start p-1 whitespace-nowrap">{t('savedPages.column.url')}</th>
-                <th className="text-start p-1 whitespace-nowrap">{t('savedPages.column.savedAt')}</th>
-                <th className="text-start p-1 whitespace-nowrap">{t('savedPages.column.fields')}</th>
-                <th className="text-start p-1 whitespace-nowrap">{t('savedPages.column.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {drafts.map((d) => {
-                const key = `draft:${d.url}`;
-                const isOpen = expanded.has(key);
-                return (
-                  <React.Fragment key={d.url}>
-                    <tr className="border-t border-line">
-                      <td className="p-1 truncate max-w-xs" title={d.url}>{d.url}</td>
-                      <td className="p-1 whitespace-nowrap">{formatRelativeTime(d.savedAt, now, t)}</td>
-                      <td className="p-1 whitespace-nowrap">{d.fields.length}</td>
-                      <td className="p-1 space-x-2 whitespace-nowrap">
-                        {/* Only the draft that belongs to the page behind this tab
-                            can go back to it; the rest stay viewable and deletable. */}
-                        {hereUrl === d.url && (
-                          <button
-                            onClick={() => restoreIntoTab(d.url)}
-                            className="fp-focus rounded-full px-2 py-1 hover:bg-tint transition-colors font-medium text-link"
-                          >
-                            {t('savedPages.action.restore')}
-                          </button>
-                        )}
+          <div className="space-y-2.5">
+            {filteredDrafts.map((d) => {
+              const key = `draft:${d.url}`;
+              const isOpen = expanded.has(key);
+              const domain = lastSeenDomain(d.url);
+              return (
+                <div key={d.url} className="fp-card overflow-hidden">
+                  <div className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-ink3 shrink-0"><GlobeIcon size={14} /></span>
+                        <span className="text-sm font-semibold text-ink truncate" title={d.url}>{domain}</span>
+                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-fill text-ink2 tabular-nums shrink-0">
+                          {d.fields.length} {t('savedPages.column.fields')}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-center gap-2 text-xs text-ink2">
+                        <span className="truncate" title={d.url}>{d.url}</span>
+                        <span className="shrink-0 text-ink3">· {formatRelativeTime(d.savedAt, now, t)}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {hereUrl === d.url && (
                         <button
-                          onClick={() => toggleExpand(key)}
-                          className="fp-focus rounded-full px-2 py-1 hover:bg-tint transition-colors text-link hover:text-link"
+                          type="button"
+                          onClick={() => restoreIntoTab(d.url)}
+                          className="fp-focus rounded-full px-3 py-1 text-xs font-semibold bg-primary text-on-primary hover:bg-primary-hover transition-colors"
                         >
-                          {t('savedPages.action.view')}
+                          {t('savedPages.action.restore')}
                         </button>
-                        <button
-                          onClick={() => deleteDraft(d.url)}
-                          className="fp-focus rounded-full px-2 py-1 hover:bg-danger-bg transition-colors text-danger hover:text-danger"
-                        >
-                          {t('savedPages.action.delete')}
-                        </button>
-                      </td>
-                    </tr>
-                    {isOpen && (
-                      <tr>
-                        <td colSpan={4} className="p-1">
-                          <FieldTable rows={draftRows(d.fields)} caption={t('savedPages.fields.title', { n: d.fields.length })} />
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </tbody>
-          </table>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(key)}
+                        className="fp-focus rounded-full px-3 py-1 text-xs font-medium bg-sunken hover:bg-fill text-link transition-colors"
+                      >
+                        {t('savedPages.action.view')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteDraft(d.url)}
+                        className="fp-focus rounded-full px-3 py-1 text-xs font-medium hover:bg-danger-bg text-danger transition-colors"
+                      >
+                        {t('savedPages.action.delete')}
+                      </button>
+                    </div>
+                  </div>
+
+                  {isOpen && (
+                    <div className="px-4 pb-4 pt-3 border-t border-line">
+                      <FieldTable rows={draftRows(d.fields)} caption={t('savedPages.fields.title', { n: d.fields.length })} />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )
       )}
 
       {tab === 'memory' && (
-        Object.keys(memory).length === 0 ? (
-          <div className="text-ink2">
-            {t('savedPages.memory.empty')}
-            <p className="mt-1 text-xs text-ink3 max-w-md leading-relaxed">{t('savedPages.memory.empty.hint')}</p>
+        memoryEntries.length === 0 ? (
+          <div className="fp-card p-6 text-center">
+            <div className="text-sm font-medium text-ink">{t('savedPages.memory.empty')}</div>
+            <p className="mt-1.5 text-xs text-ink2 max-w-md mx-auto leading-relaxed">{t('savedPages.memory.empty.hint')}</p>
           </div>
+        ) : filteredMemory.length === 0 ? (
+          <div className="fp-card p-6 text-center text-xs text-ink2">{t('savedPages.search.empty')}</div>
         ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="text-xs text-ink2">
-              <tr>
-                <th className="text-start p-1 whitespace-nowrap">{t('savedPages.column.url')}</th>
-                <th className="text-start p-1 whitespace-nowrap">{t('savedPages.column.fields')}</th>
-                <th className="text-start p-1 whitespace-nowrap">{t('savedPages.column.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Object.entries(memory).map(([url, entries]) => {
-                const key = `memory:${url}`;
-                const isOpen = expanded.has(key);
-                return (
-                  <React.Fragment key={url}>
-                    <tr className="border-t border-line">
-                      <td className="p-1 truncate max-w-xs" title={url}>{url}</td>
-                      <td className="p-1 whitespace-nowrap">{entries.length}</td>
-                      <td className="p-1 space-x-2 whitespace-nowrap">
-                        <button
-                          onClick={() => toggleExpand(key)}
-                          className="fp-focus rounded-full px-2 py-1 hover:bg-tint transition-colors text-link hover:text-link"
-                        >
-                          {t('savedPages.action.view')}
-                        </button>
-                        <button
-                          onClick={() => deleteMemory(url)}
-                          className="fp-focus rounded-full px-2 py-1 hover:bg-danger-bg transition-colors text-danger hover:text-danger"
-                        >
-                          {t('savedPages.action.delete')}
-                        </button>
-                      </td>
-                    </tr>
-                    {isOpen && (
-                      <tr>
-                        <td colSpan={3} className="p-1">
-                          <FieldTable rows={memoryRows(entries)} caption={t('savedPages.memory.fields.title', { n: entries.length })} />
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="space-y-2.5">
+            {filteredMemory.map(([url, entries]) => {
+              const key = `memory:${url}`;
+              const isOpen = expanded.has(key);
+              const domain = lastSeenDomain(url);
+              return (
+                <div key={url} className="fp-card overflow-hidden">
+                  <div className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-ink3 shrink-0"><GlobeIcon size={14} /></span>
+                        <span className="text-sm font-semibold text-ink truncate" title={url}>{domain}</span>
+                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-fill text-ink2 tabular-nums shrink-0">
+                          {entries.length} {t('savedPages.column.fields')}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-xs text-ink2 truncate" title={url}>{url}</div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(key)}
+                        className="fp-focus rounded-full px-3 py-1 text-xs font-medium bg-sunken hover:bg-fill text-link transition-colors"
+                      >
+                        {t('savedPages.action.view')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteMemory(url)}
+                        className="fp-focus rounded-full px-3 py-1 text-xs font-medium hover:bg-danger-bg text-danger transition-colors"
+                      >
+                        {t('savedPages.action.delete')}
+                      </button>
+                    </div>
+                  </div>
+
+                  {isOpen && (
+                    <div className="px-4 pb-4 pt-3 border-t border-line">
+                      <FieldTable rows={memoryRows(entries)} caption={t('savedPages.memory.fields.title', { n: entries.length })} />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )
       )}
 
       {tab === 'form' && (
         sortedFormEntries.length === 0 ? (
-          <div className="text-ink2">
-            {t('savedPages.form.empty')}
-            <p className="mt-1 text-xs text-ink3 max-w-md leading-relaxed">{t('savedPages.form.empty.hint')}</p>
+          <div className="fp-card p-6 text-center">
+            <div className="text-sm font-medium text-ink">{t('savedPages.form.empty')}</div>
+            <p className="mt-1.5 text-xs text-ink2 max-w-md mx-auto leading-relaxed">{t('savedPages.form.empty.hint')}</p>
           </div>
+        ) : filteredFormEntries.length === 0 ? (
+          <div className="fp-card p-6 text-center text-xs text-ink2">{t('savedPages.search.empty')}</div>
         ) : (
-          <>
-            <div className="flex justify-end mb-2">
-              <button
-                onClick={() => setConfirmClear(true)}
-                className="fp-focus text-xs px-3 py-1 text-danger hover:bg-danger-bg border border-danger-line rounded-full"
-              >
-                {t('savedPages.form.clearAll')}
-              </button>
-            </div>
-            <div className="space-y-2">
-              {sortedFormEntries.map((e) => {
-                const key = `form:${e.signature}`;
-                const isOpen = expanded.has(key);
-                const def = pickDefault(e);
-                const defText = def ? displayValue(def.displayValue ?? def.value) : '—';
-                const domains = domainPrefs[e.signature] ?? {};
-                return (
-                  <div key={e.signature} className="border border-line rounded-lg">
-                    <button
-                      className="w-full text-start p-2 flex items-center justify-between hover:bg-fill"
-                      onClick={() => toggleExpand(key)}
-                    >
-                      <div className="min-w-0">
-                        <div className="font-medium truncate" title={e.label}>{e.label || '—'}</div>
-                        <div className="text-xs text-ink2 truncate">
-                          {t('candidate.dashboard.defaultLabel', { value: truncate(defText, 60) })}
-                        </div>
+          <div className="space-y-2.5">
+            {filteredFormEntries.map((e) => {
+              const key = `form:${e.signature}`;
+              const isOpen = expanded.has(key);
+              const def = pickDefault(e);
+              const defText = def ? displayValue(def.displayValue ?? def.value) : '—';
+              const domains = domainPrefs[e.signature] ?? {};
+              return (
+                <div key={e.signature} className="fp-card overflow-hidden">
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    className="fp-focus w-full text-start px-4 py-3 flex items-center justify-between gap-3 hover:bg-sunken/70 transition-colors"
+                    onClick={() => toggleExpand(key)}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-sm text-ink truncate" title={e.label}>{e.label || '—'}</div>
+                      <div className="text-xs text-ink2 truncate mt-0.5">
+                        {t('candidate.dashboard.defaultLabel', { value: truncate(defText, 60) })}
                       </div>
-                      <div className="flex items-center gap-2 text-xs text-ink2 shrink-0">
-                        <span>{t('candidate.dashboard.candidatesCount', { n: String(e.candidates.length) })}</span>
-                        {e.pinnedId && <span title={t('candidate.picker.pin')} className="inline-flex"><StarIcon size={13} /></span>}
-                      </div>
-                    </button>
-                    {isOpen && (
-                      <FormEntryPanel
-                        entry={e}
-                        domains={domains}
-                        onChanged={refresh}
-                        now={now}
-                        t={t}
-                        locale={locale}
+                    </div>
+                    <div className="flex items-center gap-2 text-xs text-ink2 shrink-0">
+                      <span className="px-2 py-0.5 rounded-full bg-fill text-[11px] font-medium tabular-nums">
+                        {t('candidate.dashboard.candidatesCount', { n: String(e.candidates.length) })}
+                      </span>
+                      {e.pinnedId && (
+                        <span title={t('candidate.picker.pin')} className="inline-flex text-warning">
+                          <StarIcon size={13} />
+                        </span>
+                      )}
+                      <ChevronDownIcon
+                        size={16}
+                        style={{
+                          color: 'var(--fp-ink2)',
+                          transform: isOpen ? 'rotate(180deg)' : undefined,
+                          transition: 'transform .15s ease',
+                        }}
                       />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </>
+                    </div>
+                  </button>
+                  {isOpen && (
+                    <FormEntryPanel
+                      entry={e}
+                      domains={domains}
+                      onChanged={refresh}
+                      now={now}
+                      t={t}
+                      locale={locale}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
         )
       )}
 
@@ -464,11 +537,7 @@ function FormEntryPanel({
   domains: Record<string, string>;
   onChanged: () => void;
   now: number;
-  // Must match the app's real `t`, which substitutes numbers too —
-  // formatRelativeTime passes `{ n: 5 }`. Declaring it narrower here made
-  // this component reject the very function it is always handed.
   t: (key: string, vars?: Record<string, string | number>) => string;
-  /** Threaded alongside `t` so `arrow(locale)` can pick the right glyph. */
   locale: Locale;
 }) {
   const [adding, setAdding] = React.useState(false);
@@ -521,15 +590,15 @@ function FormEntryPanel({
   };
 
   return (
-    <div className="border-t border-line p-2 space-y-3">
-      <div className="space-y-1">
+    <div className="border-t border-line px-4 py-3 space-y-3 bg-sunken/40">
+      <div className="space-y-1.5">
         {entry.candidates.map((c) => {
           const editing = editingId === c.id;
           return (
-            <div key={c.id} className="flex items-start gap-2 text-xs py-1">
+            <div key={c.id} className="flex items-start gap-2 text-xs py-1.5 px-2.5 rounded-lg bg-canvas border border-line">
               <div className="flex-1 min-w-0">
                 {editing ? (
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <input
                       className="fp-input w-full text-xs"
                       value={editValue} onChange={(ev) => setEditValue(ev.target.value)}
@@ -543,20 +612,20 @@ function FormEntryPanel({
                       />
                     )}
                     <div className="flex gap-2">
-                      <button className="text-link" onClick={() => submitEdit(c.id)}>
+                      <button type="button" className="fp-focus px-2.5 py-1 rounded-full bg-primary text-on-primary font-medium" onClick={() => submitEdit(c.id)}>
                         {t('candidate.dashboard.save')}
                       </button>
-                      <button className="text-ink2" onClick={() => setEditingId(null)}>
+                      <button type="button" className="fp-focus px-2.5 py-1 rounded-full text-ink2 hover:bg-fill" onClick={() => setEditingId(null)}>
                         {t('candidate.dashboard.cancel')}
                       </button>
                     </div>
                   </div>
                 ) : (
                   <>
-                    <div className="text-ink break-all">
+                    <div className="text-ink font-medium break-all">
                       {c.displayValue ?? c.value}
                     </div>
-                    <div className="text-ink2">
+                    <div className="text-ink2 mt-0.5">
                       {t('candidate.picker.lastSeen', { domain: lastSeenDomain(c.lastUrl) })} ·{' '}
                       {t('candidate.picker.hitCountLabel', { n: String(c.hitCount) })} ·{' '}
                       {formatRelativeTime(c.updatedAt, now, t)}
@@ -566,15 +635,17 @@ function FormEntryPanel({
               </div>
               {!editing && (
                 <div className="flex gap-0.5 shrink-0 text-ink2">
-                  <button className="fp-focus w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-fill" title={t('candidate.dashboard.editValue')} onClick={() => beginEdit(c)}><EditIcon size={14} /></button>
+                  <button type="button" className="fp-focus w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-fill" title={t('candidate.dashboard.editValue')} onClick={() => beginEdit(c)}><EditIcon size={14} /></button>
                   <button
-                    className="fp-focus w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-fill"
+                    type="button"
+                    className={`fp-focus w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-fill ${entry.pinnedId === c.id ? 'text-warning' : ''}`}
                     title={entry.pinnedId === c.id ? t('candidate.picker.unpin') : t('candidate.picker.pin')}
                     onClick={() => togglePin(c.id)}
                   >
                     <StarIcon size={14} filled={entry.pinnedId === c.id} />
                   </button>
                   <button
+                    type="button"
                     title={t('candidate.picker.delete')}
                     onClick={() => deleteCandidate(c.id)}
                     className="fp-focus w-7 h-7 inline-flex items-center justify-center rounded-full text-danger hover:bg-danger-bg"
@@ -587,7 +658,7 @@ function FormEntryPanel({
       </div>
 
       {adding ? (
-        <div className="space-y-1">
+        <div className="space-y-1.5 bg-canvas border border-line rounded-lg p-2.5">
           <input
             className="fp-input w-full text-xs"
             value={addValue} onChange={(ev) => setAddValue(ev.target.value)}
@@ -601,19 +672,19 @@ function FormEntryPanel({
             />
           )}
           <div className="flex gap-2 text-xs">
-            <button className="text-link" onClick={submitAdd}>{t('candidate.dashboard.save')}</button>
-            <button className="text-ink2" onClick={() => { setAdding(false); setAddValue(''); setAddDisplayValue(''); }}>{t('candidate.dashboard.cancel')}</button>
+            <button type="button" className="fp-focus px-2.5 py-1 rounded-full bg-primary text-on-primary font-medium" onClick={submitAdd}>{t('candidate.dashboard.save')}</button>
+            <button type="button" className="fp-focus px-2.5 py-1 rounded-full text-ink2 hover:bg-fill" onClick={() => { setAdding(false); setAddValue(''); setAddDisplayValue(''); }}>{t('candidate.dashboard.cancel')}</button>
           </div>
         </div>
       ) : (
-        <button className="fp-focus text-xs text-link hover:text-link inline-flex items-center gap-1" onClick={() => setAdding(true)}>
+        <button type="button" className="fp-focus text-xs font-medium text-link hover:underline inline-flex items-center gap-1" onClick={() => setAdding(true)}>
           <PlusIcon size={13} />{t('candidate.dashboard.addCandidate')}
         </button>
       )}
 
       {Object.keys(domains).length > 0 && (
-        <div className="pt-2 border-t border-line">
-          <div className="text-xs text-ink2 mb-1">
+        <div className="pt-2.5 border-t border-line">
+          <div className="text-xs font-medium text-ink2 mb-1.5">
             {t('candidate.dashboard.domainOverrides')}
           </div>
           <div className="space-y-1">
@@ -625,7 +696,8 @@ function FormEntryPanel({
                     {domain} {arrow(locale)} {cand ? (cand.displayValue ?? cand.value) : `(${t('candidate.domainPref.missing')})`}
                   </span>
                   <button
-                    className="fp-focus shrink-0 text-xs text-ink2 hover:text-danger transition-colors"
+                    type="button"
+                    className="fp-focus shrink-0 rounded-full px-2 py-0.5 text-xs text-ink2 hover:text-danger hover:bg-danger-bg transition-colors"
                     onClick={() => clearDomainOverride(domain)}
                   >{t('candidate.domainPref.clear')}</button>
                 </div>

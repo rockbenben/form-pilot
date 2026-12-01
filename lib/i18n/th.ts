@@ -280,4 +280,20 @@ export const th = {
   'toolbar.hidden': 'ซ่อนแถบเครื่องมือในหน้านี้แล้ว — โหลดใหม่จะกลับมา',
   'savedPages.fields.title': 'ฉบับร่างนี้มี {n} ฟิลด์',
   'savedPages.memory.fields.title': 'ความจำนี้มี {n} ฟิลด์',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': 'โปรไฟล์',
+  'nav.group.memory': 'ความจำการกรอก',
+  'popup.importResume': 'นำเข้าเรซูเม่ PDF / Word',
+  'popup.switchProfile': 'สลับโปรไฟล์',
+  'capture.menu.draft.desc': 'บันทึกหน้านี้ไว้ชั่วคราว 30 วัน',
+  'capture.menu.writeback.desc': 'ซิงค์การแก้ไขกลับไปยังโปรไฟล์ปัจจุบัน',
+  'capture.menu.memory.desc': 'ใช้คำตอบซ้ำบนเว็บไซต์สมัครงานอื่น',
+  'dashboard.onboarding.title': 'เริ่มต้นเร็วขึ้นด้วยเรซูเม่ของคุณ',
+  'dashboard.onboarding.desc': 'อัปโหลดไฟล์ PDF หรือ Word เพื่อกรอกข้อมูลอัตโนมัติ หรือกรอกด้านล่างได้ทันที',
+  'dashboard.importCta': 'นำเข้าเรซูเม่ / สำรองข้อมูล',
+  'savedPages.search.placeholder': 'ค้นหาตาม URL คำถาม หรือค่าที่บันทึก…',
+  'savedPages.search.empty': 'ไม่พบรายการที่ตรงกัน',
+  'bubble.locate': 'เลื่อนไปยังช่องกรอก',
+  'array.empty': 'ยังไม่มีรายการ',
 };

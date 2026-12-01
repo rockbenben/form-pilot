@@ -280,4 +280,20 @@ export const ru = {
   'toolbar.hidden': 'Панель скрыта на этой странице — перезагрузка вернёт её.',
   'savedPages.fields.title': 'Этот черновик содержит {n} поле|||Этот черновик содержит {n} поля|||Этот черновик содержит {n} полей',
   'savedPages.memory.fields.title': 'Эта память содержит {n} поле|||Эта память содержит {n} поля|||Эта память содержит {n} полей',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': 'Профиль',
+  'nav.group.memory': 'Память форм',
+  'popup.importResume': 'Импорт резюме PDF / Word',
+  'popup.switchProfile': 'Сменить профиль',
+  'capture.menu.draft.desc': 'Сохранить страницу на 30 дней',
+  'capture.menu.writeback.desc': 'Записать правки в активный профиль',
+  'capture.menu.memory.desc': 'Использовать ответы на других сайтах',
+  'dashboard.onboarding.title': 'Начните быстрее с резюме',
+  'dashboard.onboarding.desc': 'Загрузите файл PDF или Word для автозаполнения либо заполните поля ниже.',
+  'dashboard.importCta': 'Импорт резюме / копии',
+  'savedPages.search.placeholder': 'Поиск по URL, вопросу или значению…',
+  'savedPages.search.empty': 'Нет подходящих записей',
+  'bubble.locate': 'Перейти к полю',
+  'array.empty': 'Записей пока нет',
 };

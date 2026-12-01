@@ -280,4 +280,20 @@ export const ar = {
   'toolbar.hidden': 'تم إخفاء الشريط في هذه الصفحة؛ أعد التحميل لإظهاره.',
   'savedPages.fields.title': 'تحتوي هذه المسودة على {n} حقل|||تحتوي هذه المسودة على {n} حقلين|||تحتوي هذه المسودة على {n} من الحقول',
   'savedPages.memory.fields.title': 'تحتوي هذه الذاكرة على {n} حقل|||تحتوي هذه الذاكرة على {n} حقلين|||تحتوي هذه الذاكرة على {n} من الحقول',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': 'الملف الشخصي',
+  'nav.group.memory': 'ذاكرة التعبئة',
+  'popup.importResume': 'استيراد سيرة ذاتية PDF / Word',
+  'popup.switchProfile': 'تبديل الملف الشخصي',
+  'capture.menu.draft.desc': 'حفظ لقطة لهذه الصفحة لمدة 30 يومًا',
+  'capture.menu.writeback.desc': 'مزامنة التعديلات مع الملف النشط',
+  'capture.menu.memory.desc': 'إعادة استخدام الإجابات عبر مواقع التوظيف',
+  'dashboard.onboarding.title': 'ابدأ بسرعة أكبر بسيرتك الذاتية',
+  'dashboard.onboarding.desc': 'أرفق ملف PDF أو Word لملء ملفك تلقائيًا، أو أدخل البيانات أدناه.',
+  'dashboard.importCta': 'استيراد سيرة ذاتية / نسخة احتياطية',
+  'savedPages.search.placeholder': 'تصفية حسب الرابط أو السؤال أو القيمة...',
+  'savedPages.search.empty': 'لا توجد سجلات مطابقة',
+  'bubble.locate': 'الانتقال إلى الحقل',
+  'array.empty': 'لم تتم إضافة عناصر بعد',
 };

@@ -1,8 +1,7 @@
 import './style.css';
-import { BoltIcon } from '@/lib/ui/icons';
+import { BoltIcon, UploadIcon } from '@/lib/ui/icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { Resume, ResumePatch } from '@/lib/storage/types';
-import { I18nContext, useI18nProvider } from '@/lib/i18n';
 import {
   createResume,
   deleteResume,
@@ -18,11 +17,11 @@ import { coalescePendingPatch } from './coalesce-patch';
 import { mergeResumePatch } from '@/lib/storage/merge-resume-patch';
 import Sidebar, { type SectionId } from '@/components/popup/Sidebar';
 import ResumeSelector from '@/components/popup/ResumeSelector';
-import StatusBar from '@/components/popup/StatusBar';
 import ImportDialog from '@/components/popup/ImportDialog';
 import { countFields } from '@/lib/storage/resume-utils';
 import SectionErrorBoundary from '@/components/popup/SectionErrorBoundary';
 import PageHeading from '@/components/popup/PageHeading';
+import { I18nContext, useI18nProvider } from '@/lib/i18n';
 
 import BasicInfoSection from '@/components/popup/sections/BasicInfo';
 import EducationSection from '@/components/popup/sections/Education';
@@ -34,6 +33,10 @@ import CustomFieldsSection from '@/components/popup/sections/CustomFields';
 import SettingsSection from '@/components/popup/sections/Settings';
 import SavedPagesSection from '@/components/popup/sections/SavedPages';
 
+const PROFILE_SECTIONS = new Set<SectionId>([
+  'basic', 'education', 'work', 'projects', 'skills', 'jobPreference', 'custom',
+]);
+
 export default function App() {
   const i18n = useI18nProvider();
   const [resumes, setResumes] = useState<Resume[]>([]);
@@ -42,7 +45,6 @@ export default function App() {
   const [showImport, setShowImport] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
 
-  // ─── Pending save refs (debounce race-condition fix) ──────────────────────
   const pendingRef = useRef<{ id: string; patch: ResumePatch } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -69,8 +71,6 @@ export default function App() {
 
   const activeResume = resumes.find((r) => r.meta.id === activeId) ?? null;
 
-  // ─── Hash routing on mount ────────────────────────────────────────────────
-
   const VALID_SECTIONS: SectionId[] = [
     'basic', 'education', 'work', 'projects', 'skills',
     'jobPreference', 'custom', 'savedPages', 'settings',
@@ -78,14 +78,15 @@ export default function App() {
 
   useEffect(() => {
     const hash = window.location.hash.slice(1);
-    if (hash && (VALID_SECTIONS as string[]).includes(hash)) {
+    if (hash === 'import') {
+      setShowImport(true);
+      setSection('basic');
+      window.history.replaceState(null, '', '#basic');
+    } else if (hash && (VALID_SECTIONS as string[]).includes(hash)) {
       setSection(hash as SectionId);
     }
   }, []);
 
-  // Reflect section changes in the URL hash. Skip the very first render —
-  // otherwise a deep link (#settings) flickers to the initial state's hash
-  // (#basic) before the hash-read effect's setSection has committed.
   const didSyncHash = useRef(false);
   useEffect(() => {
     if (!didSyncHash.current) {
@@ -98,7 +99,6 @@ export default function App() {
     }
   }, [section]);
 
-  // Browser back / forward / manual URL edit → update the rendered section.
   useEffect(() => {
     function onHashChange() {
       const h = window.location.hash.slice(1);
@@ -110,12 +110,9 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  // ─── Cleanup pending-save timer on unmount ────────────────────────────────
   useEffect(() => () => {
     if (timerRef.current) clearTimeout(timerRef.current);
   }, []);
-
-  // ─── Load on mount ────────────────────────────────────────────────────────
 
   useEffect(() => {
     async function init() {
@@ -141,22 +138,13 @@ export default function App() {
     init();
   }, []);
 
-  // ─── Actions ──────────────────────────────────────────────────────────────
-
   const flushPendingSave = useCallback(async () => {
     const pending = pendingRef.current;
     if (!pending) return;
     clearTimeout(timerRef.current);
-    // Keep the pending patch buffered until the write actually succeeds — if we
-    // nulled it first and updateResume rejected, the user's in-flight edit would
-    // be silently lost with no timer left to retry it.
     await updateResume(pending.id, pending.patch);
-    // Success. Clear only if a newer edit hasn't superseded it during the await.
     if (pendingRef.current === pending) {
       pendingRef.current = null;
-      // The debounce timer that would normally clear the 'saving' indicator was
-      // just cancelled, so drive the status transition here instead. Guard the
-      // idle flip so a later edit (status back to 'saving') isn't overwritten.
       setSaveStatus('saved');
       setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 1500);
     }
@@ -169,9 +157,6 @@ export default function App() {
   }, [flushPendingSave]);
 
   const handleCreateResume = useCallback(async () => {
-    // Flush any in-flight field edit before switching active resume, or the
-    // pending debounce (keyed to the old resume) gets cancelled by the next
-    // edit and its patch is dropped — same guard the other switch handlers use.
     await flushPendingSave();
     const name = `${i18n.t('resume.default')} ${resumes.length + 1}`;
     const created = await createResume(name);
@@ -187,18 +172,12 @@ export default function App() {
         prev.map((r) =>
           r.meta.id === activeId
             ? {
-                // Optimistic render. Shared merge rule keeps `basic` deep-merged
-                // so the render preserves the other basic fields (and candidate
-                // arrays) instead of replacing basic with just the changed key.
                 ...mergeResumePatch(r, patch),
                 meta: { ...r.meta, updatedAt: Date.now() },
               }
             : r,
         ),
       );
-      // Merge into any patch still pending for this resume — otherwise editing
-      // two different sections within the 500ms debounce window would drop the
-      // earlier section's patch (only the last top-level key would be written).
       pendingRef.current = coalescePendingPatch(pendingRef.current, activeId, patch);
       clearTimeout(timerRef.current);
       setSaveStatus('saving');
@@ -208,8 +187,6 @@ export default function App() {
           pendingRef.current = null;
           await updateResume(id, p);
           setSaveStatus('saved');
-          // Guard the idle flip so it can't override a newer edit that already
-          // moved the status back to 'saving' within this 1.5s window.
           setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 1500);
         }
       }, 500);
@@ -220,18 +197,12 @@ export default function App() {
   const handleDeleteResume = useCallback(async (id: string) => {
     await flushPendingSave();
     await deleteResume(id);
-    // Re-read instead of filtering local state: `resumes` can be stale if
-    // another tab changed the list, and deriving from it would drop whatever
-    // that tab added. `deleteResume` owns repointing the active profile, so
-    // there is nothing to decide here — just reflect what storage now says.
     const [remaining, nextActive] = await Promise.all([listResumes(), getActiveResumeId()]);
     setResumes(remaining);
     setActiveId(nextActive);
   }, [flushPendingSave]);
 
   const handleRenameResume = useCallback(async (id: string, newName: string) => {
-    // Flush any in-flight field edit first so the debounced updateResume
-    // doesn't race the rename by writing a stale meta.name back.
     await flushPendingSave();
     try {
       const updated = await renameResume(id, newName);
@@ -258,8 +229,6 @@ export default function App() {
     }
   }, [activeId, resumes]);
 
-  // Settings draws its own heading because its title row also carries the save
-  // indicator; every other pane had no heading in the content area at all.
   const SECTION_TITLES: Partial<Record<SectionId, string>> = {
     basic: 'basic.title',
     education: 'education.title',
@@ -270,8 +239,6 @@ export default function App() {
     custom: 'custom.title',
     savedPages: 'nav.savedPages',
   };
-
-  // ─── Render section content ───────────────────────────────────────────────
 
   function renderContent() {
     if (section === 'settings') {
@@ -284,7 +251,7 @@ export default function App() {
 
     if (!activeResume) {
       return (
-        <div className="flex items-center justify-center h-48 text-ink2 text-sm">
+        <div className="fp-card p-8 flex items-center justify-center text-ink2 text-sm">
           {i18n.t('popup.noResume')}
         </div>
       );
@@ -295,11 +262,6 @@ export default function App() {
         return (
           <BasicInfoSection
             data={activeResume.basic}
-            // Send only the changed scalar delta (not a full `basic` snapshot):
-            // candidate arrays (phone/email + pinned ids) are owned by the
-            // out-of-band mutation path, and a stale full snapshot taken mid-edit
-            // could otherwise overwrite a just-added candidate. handleUpdate /
-            // coalesce / updateResume deep-merge the `basic` key to preserve them.
             onChange={(patch) => handleUpdate({ basic: patch })}
             flushPendingSave={flushPendingSave}
             refreshFromStorage={refreshActiveResume}
@@ -354,90 +316,104 @@ export default function App() {
     }
   }
 
-  // ─── JSX ──────────────────────────────────────────────────────────────────
+  const showOnboarding =
+    Boolean(activeResume && countFields(activeResume).filled === 0) &&
+    PROFILE_SECTIONS.has(section);
 
   return (
     <I18nContext.Provider value={i18n}>
-    <div className="min-h-screen bg-canvas text-ink flex flex-col">
-      {/* Top header */}
-      <div className="shrink-0 border-b border-line bg-canvas">
-        <div className="max-w-5xl mx-auto px-6 py-3 flex items-center gap-4">
-          <span className="inline-flex items-center gap-1.5 text-base font-bold text-link"><BoltIcon size={16} />{i18n.t('app.name')}</span>
-          <div className="flex-1" />
-          {/* Save indicator */}
-          {saveStatus === 'saving' && <span className="text-xs text-ink2">{i18n.t('status.saving')}</span>}
-          {saveStatus === 'saved' && <span className="text-xs text-success">{i18n.t('status.saved')}</span>}
-          {/* Resume selector in header */}
-          <div className="flex items-center gap-2 min-w-0 overflow-hidden">
-            <ResumeSelector
-              resumes={resumes}
-              activeId={activeId}
-              onSelect={handleSelectResume}
-              onCreate={handleCreateResume}
-              onDelete={handleDeleteResume}
-              onRename={handleRenameResume}
-            />
+    <div className="min-h-screen bg-sunken text-ink flex">
+      {/* Left Sticky Workspace Sidebar */}
+      <aside className="w-64 shrink-0 border-e border-line bg-canvas flex flex-col sticky top-0 h-screen">
+        {/* Brand + save status */}
+        <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-2 shrink-0">
+          <div className="inline-flex items-center gap-2">
+            <span className="w-7 h-7 rounded-lg bg-primary text-on-primary inline-flex items-center justify-center shadow-xs">
+              <BoltIcon size={15} />
+            </span>
+            <span className="text-base font-bold tracking-tight text-ink">{i18n.t('app.name')}</span>
           </div>
-        </div>
-      </div>
-
-      {/* Main layout */}
-      <div className="flex flex-1 max-w-5xl mx-auto w-full">
-        {/* Sidebar — sticky */}
-        <div className="sticky top-0 h-screen">
-          <Sidebar active={section} onChange={setSection} className="w-48 h-full" />
+          {saveStatus === 'saving' && (
+            <span className="text-[11px] font-medium text-ink2">{i18n.t('status.saving')}</span>
+          )}
+          {saveStatus === 'saved' && (
+            <span className="text-[11px] font-medium text-success">{i18n.t('status.saved')}</span>
+          )}
         </div>
 
-        {/* Content area */}
-        <div className="flex-1 flex flex-col min-w-0 min-h-screen">
-          <div className="flex-1 overflow-y-auto px-8 py-6">
-            <div className="max-w-3xl">
-              {/* Scoped to the content area so a section that throws leaves the
-                  sidebar standing. It used to take the whole tree down: black
-                  page, no nav, no way back to a section that still worked. */}
-              {/* Only panes that do not already print their own title get the
-                  shared heading. Settings draws its own because its title row
-                  also carries the save indicator. Falling back to `app.name`
-                  here put the *brand* in an h2 above 设置's h2 — two headings
-                  per pane, one of them saying nothing about the page. */}
-              {SECTION_TITLES[section] && (
-                <PageHeading
-                  title={i18n.t(SECTION_TITLES[section]!)}
-                  hint={section === 'custom' ? i18n.t('custom.description') : undefined}
-                />
-              )}
-              <SectionErrorBoundary
-                resetKey={section}
-                fallbackTitle={i18n.t('section.error.title')}
-                fallbackHint={i18n.t('section.error.hint')}
-                t={i18n.t}
-                onExport={handleExport}
+        {/* Profile switcher card */}
+        <div className="px-3 pb-2.5 shrink-0">
+          <ResumeSelector
+            resumes={resumes}
+            activeId={activeId}
+            onSelect={handleSelectResume}
+            onCreate={handleCreateResume}
+            onDelete={handleDeleteResume}
+            onRename={handleRenameResume}
+            onExport={handleExport}
+          />
+        </div>
+
+        {/* Prominent Import CTA */}
+        <div className="px-3 pb-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowImport(true)}
+            className="fp-focus w-full py-2 px-3 rounded-xl text-xs font-semibold bg-tint text-link hover:bg-primary hover:text-on-primary transition-colors inline-flex items-center justify-center gap-1.5"
+          >
+            <UploadIcon size={14} />
+            {i18n.t('dashboard.importCta')}
+          </button>
+        </div>
+
+        {/* Grouped Navigation */}
+        <Sidebar active={section} onChange={setSection} resume={activeResume} className="flex-1" />
+      </aside>
+
+      {/* Main Scrollable Content Area */}
+      <main className="flex-1 min-w-0">
+        <div className="max-w-3xl mx-auto px-6 sm:px-10 py-8">
+          {showOnboarding && (
+            <div className="mb-6 rounded-xl border border-primary/25 bg-tint p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-ink">{i18n.t('dashboard.onboarding.title')}</div>
+                <p className="mt-1 text-xs text-ink2 leading-relaxed">{i18n.t('dashboard.onboarding.desc')}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowImport(true)}
+                className="fp-focus shrink-0 px-4 py-2 rounded-xl text-xs font-semibold bg-primary text-on-primary hover:bg-primary-hover transition-colors inline-flex items-center justify-center gap-1.5 shadow-xs"
               >
-                {renderContent()}
-              </SectionErrorBoundary>
+                <UploadIcon size={14} />
+                {i18n.t('dashboard.importCta')}
+              </button>
             </div>
-          </div>
+          )}
 
-          {/* Status bar — sticky at bottom */}
-          <div className="sticky bottom-0">
-            <StatusBar
-              resume={activeResume}
-              onImport={() => setShowImport(true)}
-              onExport={handleExport}
+          {SECTION_TITLES[section] && (
+            <PageHeading
+              title={i18n.t(SECTION_TITLES[section]!)}
+              hint={section === 'custom' ? i18n.t('custom.description') : undefined}
             />
-          </div>
+          )}
+
+          <SectionErrorBoundary
+            resetKey={section}
+            fallbackTitle={i18n.t('section.error.title')}
+            fallbackHint={i18n.t('section.error.hint')}
+            t={i18n.t}
+            onExport={handleExport}
+          >
+            {renderContent()}
+          </SectionErrorBoundary>
         </div>
-      </div>
+      </main>
 
       {/* Import dialog */}
       {showImport && (
         <ImportDialog
           onClose={() => setShowImport(false)}
-          // Refresh the list but keep the dialog open: it shows what was read
-          // in, and closing it here made that line impossible to ever see.
           onImported={async () => { await loadResumes(); }}
-          // With nothing in the profile there is also no backup to restore;
-          // the user almost certainly clicked 导入 to bring in a résumé.
           defaultMode={activeResume && countFields(activeResume).filled === 0 ? 'resume' : 'json'}
         />
       )}

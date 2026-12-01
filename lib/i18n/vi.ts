@@ -280,4 +280,20 @@ export const vi = {
   'toolbar.hidden': 'Đã ẩn thanh công cụ trên trang này — tải lại sẽ hiện lại.',
   'savedPages.fields.title': 'Bản nháp này có {n} trường',
   'savedPages.memory.fields.title': 'Bộ nhớ này có {n} trường',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': 'Hồ sơ',
+  'nav.group.memory': 'Bộ nhớ điền biểu mẫu',
+  'popup.importResume': 'Nhập CV PDF / Word',
+  'popup.switchProfile': 'Chuyển hồ sơ',
+  'capture.menu.draft.desc': 'Lưu tạm trang này trong 30 ngày',
+  'capture.menu.writeback.desc': 'Đồng bộ chỉnh sửa về hồ sơ hiện tại',
+  'capture.menu.memory.desc': 'Dùng lại câu trả lời ở trang tuyển dụng khác',
+  'dashboard.onboarding.title': 'Bắt đầu nhanh hơn với CV của bạn',
+  'dashboard.onboarding.desc': 'Tải tệp PDF hoặc Word để điền sẵn hồ sơ, hoặc tự nhập bên dưới.',
+  'dashboard.importCta': 'Nhập CV / Sao lưu',
+  'savedPages.search.placeholder': 'Lọc theo URL, câu hỏi hoặc giá trị...',
+  'savedPages.search.empty': 'Không có bản ghi phù hợp',
+  'bubble.locate': 'Cuộn tới ô nhập',
+  'array.empty': 'Chưa có mục nào',
 };

@@ -5,28 +5,16 @@ import { extractTextFromPdf } from '@/lib/import/pdf-parser';
 import { extractTextFromWord, LEGACY_DOC_ERROR } from '@/lib/import/word-parser';
 import { createEmptyResume } from '@/lib/storage/types';
 import { useI18n } from '@/lib/i18n';
+import { UploadIcon } from '@/lib/ui/icons';
 import Dialog from './Dialog';
-
-// ─── Types ────────────────────────────────────────────────────────────────────
 
 type Mode = 'json' | 'resume';
 
 interface Props {
   onClose: () => void;
-  /**
-   * The profile list changed — refresh it. Deliberately does not close the
-   * dialog: it used to, which meant the 「导入成功」 line this file writes was
-   * never on screen for anyone.
-   */
   onImported: () => void;
-  /**
-   * Which tab opens first. A fresh profile has no JSON backup to restore, and
-   * a new user arriving from 「导入」 is most likely bringing a résumé.
-   */
   defaultMode?: Mode;
 }
-
-// ─── Component ────────────────────────────────────────────────────────────────
 
 export default function ImportDialog({ onClose, onImported, defaultMode = 'json' }: Props) {
   const { t } = useI18n();
@@ -38,8 +26,8 @@ export default function ImportDialog({ onClose, onImported, defaultMode = 'json'
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const TABS: Array<{ id: Mode; label: string }> = [
-    { id: 'json', label: t('import.json') },
     { id: 'resume', label: t('import.resume') },
+    { id: 'json', label: t('import.json') },
   ];
 
   function resetMessages() {
@@ -68,9 +56,6 @@ export default function ImportDialog({ onClose, onImported, defaultMode = 'json'
       }
     } catch (err) {
       const raw = err instanceof Error ? err.message : '';
-      // Sentinels carry user-facing wording; everything else keeps the old
-      // fallback (legacy .doc gets its own sentence, unknown parser errors
-      // still surface their message for support).
       setError(
         raw === INVALID_BACKUP_ERROR ? t('import.error.json')
           : raw === LEGACY_DOC_ERROR ? t('import.error.legacyDoc')
@@ -84,7 +69,6 @@ export default function ImportDialog({ onClose, onImported, defaultMode = 'json'
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    // Reset so the same file can be re-selected
     e.target.value = '';
     await handleFile(file);
   }
@@ -118,10 +102,6 @@ export default function ImportDialog({ onClose, onImported, defaultMode = 'json'
     const resumeName = extracted.basic.name || file.name.replace(/\.[^.]+$/, '');
     const resume = toResume(extracted, id, resumeName);
 
-    // Build a complete Resume by merging with an empty template. This used to
-    // list only basic/education/skills, silently discarding everything else
-    // toResume produced — so work, projects and job preference never reached
-    // storage no matter how well they extracted.
     const base = createEmptyResume(id, resumeName);
     const fullResume = {
       ...base,
@@ -143,13 +123,13 @@ export default function ImportDialog({ onClose, onImported, defaultMode = 'json'
   return (
     <Dialog
       title={t('import.title')}
-      width="w-96"
+      width="w-[420px]"
       dismissLabel={t('import.close')}
       onClose={onClose}
       footer={(
         <button
           onClick={onClose}
-          className={`fp-focus px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+          className={`fp-focus px-4 py-1.5 rounded-full text-xs font-medium transition-colors ${
             status ? 'bg-primary text-on-primary hover:bg-primary-hover' : 'text-ink hover:bg-fill'
           }`}
         >
@@ -157,32 +137,31 @@ export default function ImportDialog({ onClose, onImported, defaultMode = 'json'
         </button>
       )}
     >
-      <div role="tablist" className="flex border-b border-line">
-        {TABS.map((x) => (
-          <button
-            key={x.id}
-            role="tab"
-            aria-selected={mode === x.id}
-            tabIndex={mode === x.id ? 0 : -1}
-            onClick={() => switchMode(x.id)}
-            onKeyDown={(e) => {
-              const i = TABS.findIndex((y) => y.id === mode);
-              if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-                e.preventDefault();
-                switchMode(TABS[(i + 1) % TABS.length].id);
-              }
-            }}
-            className={`fp-focus flex-1 py-2 text-xs font-medium transition-colors ${
-              mode === x.id ? 'bg-fill text-link border-b-2 border-primary' : 'text-ink2 hover:text-ink'
-            }`}
-          >
-            {x.label}
-          </button>
-        ))}
-      </div>
+      <div className="p-5 flex flex-col gap-3.5">
+        <div role="tablist" className="grid grid-cols-2 gap-1 rounded-xl bg-fill p-1">
+          {TABS.map((x) => (
+            <button
+              key={x.id}
+              role="tab"
+              aria-selected={mode === x.id}
+              tabIndex={mode === x.id ? 0 : -1}
+              onClick={() => switchMode(x.id)}
+              onKeyDown={(e) => {
+                const i = TABS.findIndex((y) => y.id === mode);
+                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  switchMode(TABS[(i + 1) % TABS.length].id);
+                }
+              }}
+              className={`fp-focus py-1.5 rounded-lg text-xs font-medium transition-all ${
+                mode === x.id ? 'bg-canvas text-ink shadow-xs' : 'text-ink2 hover:text-ink'
+              }`}
+            >
+              {x.label}
+            </button>
+          ))}
+        </div>
 
-      <div className="p-4 flex flex-col gap-3">
-        {/* Says what the format actually is, not the tab label twice. */}
         <p className="text-xs text-ink2 leading-relaxed">
           {mode === 'json' ? t('import.json.hint') : t('import.resume.hint')}
         </p>
@@ -200,11 +179,14 @@ export default function ImportDialog({ onClose, onImported, defaultMode = 'json'
           <button
             onClick={triggerFileInput}
             disabled={loading}
-            className={`w-full border border-dashed rounded-md py-6 text-xs transition-colors ${
-              dragging ? 'border-primary text-link bg-tint' : 'border-line text-ink2 hover:border-primary hover:text-link'
+            className={`fp-focus w-full border-2 border-dashed rounded-xl py-8 px-4 text-xs font-medium flex flex-col items-center justify-center gap-2 transition-colors ${
+              dragging ? 'border-primary text-link bg-tint' : 'border-line bg-sunken/60 text-ink2 hover:border-primary hover:bg-tint/40 hover:text-link'
             } ${loading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
           >
-            {loading ? t('import.parsing') : t('import.click')}
+            <span className="w-9 h-9 rounded-full bg-tint text-link inline-flex items-center justify-center">
+              <UploadIcon size={18} />
+            </span>
+            <span>{loading ? t('import.parsing') : t('import.click')}</span>
           </button>
         </div>
 
@@ -217,13 +199,13 @@ export default function ImportDialog({ onClose, onImported, defaultMode = 'json'
         />
 
         {status && (
-          <p className="text-xs text-success bg-success-bg rounded-lg px-2 py-1 break-words">
+          <p className="text-xs text-success bg-success-bg rounded-xl px-3 py-2 break-words">
             {status}
           </p>
         )}
 
         {error && (
-          <p className="text-xs text-danger bg-danger-bg rounded-lg px-2 py-1 break-words">
+          <p className="text-xs text-danger bg-danger-bg border border-danger-line rounded-xl px-3 py-2 break-words">
             {error}
           </p>
         )}

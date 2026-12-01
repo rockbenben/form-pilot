@@ -280,4 +280,20 @@ export const fr = {
   'toolbar.hidden': 'Barre masquée sur cette page ; rechargez pour la retrouver.',
   'savedPages.fields.title': 'Ce brouillon contient {n} champ|||Ce brouillon contient {n} champs',
   'savedPages.memory.fields.title': 'Cette mémoire contient {n} champ|||Cette mémoire contient {n} champs',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': 'Profil',
+  'nav.group.memory': 'Mémoire de saisie',
+  'popup.importResume': 'Importer un CV PDF / Word',
+  'popup.switchProfile': 'Changer de profil',
+  'capture.menu.draft.desc': 'Sauvegarde cette page pendant 30 jours',
+  'capture.menu.writeback.desc': 'Synchronise vos ajouts vers le profil',
+  'capture.menu.memory.desc': 'Réutilise vos réponses sur d’autres sites',
+  'dashboard.onboarding.title': 'Démarrez plus vite avec votre CV',
+  'dashboard.onboarding.desc': 'Importez un PDF ou Word pour préremplir votre profil, ou remplissez ci-dessous.',
+  'dashboard.importCta': 'Importer CV / sauvegarde',
+  'savedPages.search.placeholder': 'Filtrer par URL, question ou valeur...',
+  'savedPages.search.empty': 'Aucun enregistrement correspondant',
+  'bubble.locate': 'Aller au champ',
+  'array.empty': 'Aucun élément ajouté',
 };

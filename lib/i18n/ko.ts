@@ -280,4 +280,20 @@ export const ko = {
   'toolbar.hidden': '이 페이지에서 도구모음을 숨겼습니다. 새로 고침하면 돌아옵니다.',
   'savedPages.fields.title': '이 초안에는 필드 {n}개가 있습니다',
   'savedPages.memory.fields.title': '이 기억에는 필드 {n}개가 있습니다',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': '프로필',
+  'nav.group.memory': '입력 기록',
+  'popup.importResume': 'PDF / Word 이력서 가져오기',
+  'popup.switchProfile': '프로필 전환',
+  'capture.menu.draft.desc': '현재 페이지를 30일간 임시 저장',
+  'capture.menu.writeback.desc': '수정 내용을 활성 프로필에 반영',
+  'capture.menu.memory.desc': '다른 채용 사이트에서도 답변 재사용',
+  'dashboard.onboarding.title': '이력서로 빠르게 시작하기',
+  'dashboard.onboarding.desc': 'PDF 또는 Word 파일을 올리면 프로필이 자동으로 채워집니다. 아래에서 직접 입력할 수도 있습니다.',
+  'dashboard.importCta': '이력서 / 백업 가져오기',
+  'savedPages.search.placeholder': 'URL, 질문 또는 저장된 값 검색…',
+  'savedPages.search.empty': '일치하는 기록이 없습니다',
+  'bubble.locate': '입력란으로 이동',
+  'array.empty': '아직 추가된 항목이 없습니다',
 };

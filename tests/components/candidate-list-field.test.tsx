@@ -21,6 +21,7 @@ const t = (key: string, vars?: Record<string, string | number>) => {
     'array.delete': '删除',
     'profile.candidate.labelPlaceholder': '标签',
     'profile.candidate.valuePlaceholder.phone': '手机号',
+    'profile.candidate.save': '保存',
   };
   return table[key] ?? key;
 };
@@ -91,5 +92,47 @@ describe('CandidateListField delete confirmation', () => {
     expect(confirm).toBeTruthy();
     act(() => confirm!.click());
     expect(deleted).toEqual(['b']);
+  });
+});
+
+describe('CandidateListField empty-state quick input', () => {
+  it('allows typing and saving directly when no candidates exist yet', () => {
+    const added: Array<{ value: string; label: string }> = [];
+    act(() => {
+      root.render(
+        React.createElement(
+          I18nContext.Provider,
+          { value: { locale: 'zh_CN', setLocale: () => {}, t } },
+          React.createElement(CandidateListField, {
+            label: '手机号',
+            candidates: [],
+            pinnedId: null,
+            domainPrefs: {},
+            valueInputPlaceholder: '手机号',
+            onAdd: (value, label) => added.push({ value, label }),
+            onUpdate: () => {},
+            onDelete: () => {},
+            onSetPin: () => {},
+            onClearDomainPref: () => {},
+          }),
+        ),
+      );
+    });
+
+    const input = host.querySelector<HTMLInputElement>('input[placeholder="手机号"]');
+    expect(input).toBeTruthy();
+
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input, '13912345678');
+      input!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const saveBtn = [...host.querySelectorAll<HTMLButtonElement>('button')]
+      .find((b) => b.textContent?.trim() === '保存');
+    expect(saveBtn).toBeTruthy();
+    act(() => saveBtn!.click());
+
+    expect(added).toEqual([{ value: '13912345678', label: '' }]);
   });
 });

@@ -12,7 +12,7 @@ export default function SkillsSection({ data, onChange }: SkillsProps) {
   const { t } = useI18n();
 
   return (
-    <div>
+    <div className="fp-card p-5 space-y-1">
       <TagListField
         label={t('skills.languages')}
         tags={data.languages}

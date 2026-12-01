@@ -280,4 +280,20 @@ export const pt_BR = {
   'toolbar.hidden': 'Barra oculta nesta página — recarregue para trazê-la de volta.',
   'savedPages.fields.title': 'Este rascunho tem {n} campo|||Este rascunho tem {n} campos',
   'savedPages.memory.fields.title': 'Esta memória contém {n} campo|||Esta memória contém {n} campos',
+
+  // ── UI redesign ──────────────────────────────────────────────
+  'nav.group.profile': 'Perfil',
+  'nav.group.memory': 'Memória de preenchimento',
+  'popup.importResume': 'Importar currículo PDF / Word',
+  'popup.switchProfile': 'Trocar perfil',
+  'capture.menu.draft.desc': 'Salva esta página por 30 dias',
+  'capture.menu.writeback.desc': 'Sincroniza edições no perfil ativo',
+  'capture.menu.memory.desc': 'Reutiliza respostas em outros sites',
+  'dashboard.onboarding.title': 'Comece mais rápido com seu currículo',
+  'dashboard.onboarding.desc': 'Envie um PDF ou Word para preencher seu perfil, ou edite os campos abaixo.',
+  'dashboard.importCta': 'Importar currículo / backup',
+  'savedPages.search.placeholder': 'Filtrar por URL, pergunta ou valor...',
+  'savedPages.search.empty': 'Nenhum registro correspondente',
+  'bubble.locate': 'Ir para o campo',
+  'array.empty': 'Nenhum item adicionado ainda',
 };
