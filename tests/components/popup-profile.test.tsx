@@ -1,0 +1,94 @@
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import Popup from '@/entrypoints/popup/App';
+import { makeT } from '@/lib/i18n';
+import { createResume, KEY_ACTIVE_RESUME_ID, setActiveResumeId, updateResume } from '@/lib/storage/resume-store';
+
+const t = makeT('en');
+let host: HTMLDivElement;
+let root: Root;
+let firstId: string;
+let secondId: string;
+let sendMessage: ReturnType<typeof vi.fn>;
+
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  sendMessage = vi.fn().mockResolvedValue(null);
+  Object.assign(chrome, { tabs: { query: vi.fn().mockResolvedValue([{ id: 1 }]), sendMessage } });
+  await chrome.storage.local.set({ 'formpilot:locale': 'en' });
+  firstId = (await createResume('First')).meta.id;
+  secondId = (await createResume('Second')).meta.id;
+  await updateResume(firstId, { basic: { name: 'First applicant' } });
+  await updateResume(secondId, { basic: { name: 'Second applicant' } });
+  await setActiveResumeId(firstId);
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => root.render(<Popup />));
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function button(label: string) {
+  return [...host.querySelectorAll('button')].find((item) => item.textContent?.trim().startsWith(t(label)))!;
+}
+
+function selectProfile(id: string) {
+  const selector = host.querySelector('select')!;
+  selector.value = id;
+  selector.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+it('blocks profile-dependent shortcuts until the selected profile has been persisted', async () => {
+  const set = chrome.storage.local.set.bind(chrome.storage.local);
+  let finishSwitch!: () => void;
+  const switching = new Promise<void>((resolve) => { finishSwitch = resolve; });
+  vi.spyOn(chrome.storage.local, 'set').mockImplementation(async (values) => {
+    if ((values as Record<string, unknown>)[KEY_ACTIVE_RESUME_ID] === secondId) await switching;
+    await set(values);
+  });
+
+  act(() => selectProfile(secondId));
+  expect(host.querySelector('select')!.disabled).toBe(true);
+  expect(button('popup.fill').disabled).toBe(true);
+  expect(button('capture.menu.writeback').disabled).toBe(true);
+  expect(button('capture.menu.draft').disabled).toBe(false);
+
+  await act(async () => finishSwitch());
+  expect(host.querySelector('select')!.value).toBe(secondId);
+  expect(button('popup.fill').disabled).toBe(false);
+  await act(async () => button('capture.menu.writeback').click());
+  expect(sendMessage).toHaveBeenLastCalledWith(1, {
+    type: 'TRIGGER_SAVE', save: 'writeback', resumeId: secondId,
+  });
+});
+
+it('holds the profile selection during writeback and fill, then clears the old fill result', async () => {
+  let finishAction!: (result: unknown) => void;
+  const waitForAction = () => new Promise((resolve) => { finishAction = resolve; });
+  sendMessage.mockImplementationOnce(waitForAction).mockImplementationOnce(waitForAction);
+
+  const selector = host.querySelector('select')!;
+  await act(async () => button('capture.menu.writeback').click());
+  expect(sendMessage).toHaveBeenLastCalledWith(1, {
+    type: 'TRIGGER_SAVE', save: 'writeback', resumeId: firstId,
+  });
+  expect(selector.disabled).toBe(true);
+  expect(button('popup.fill').disabled).toBe(true);
+  await act(async () => finishAction({ ok: true, msg: 'Saved' }));
+  expect(selector.disabled).toBe(false);
+
+  await act(async () => button('popup.fill').click());
+  expect(selector.disabled).toBe(true);
+  expect(button('capture.menu.writeback').disabled).toBe(true);
+  await act(async () => finishAction({ ok: true, data: { filled: 1, uncertain: 0, empty: 0, unrecognized: 0 } }));
+  expect(host.textContent).toContain(t('popup.result.title'));
+  await act(async () => selectProfile(secondId));
+  expect(host.textContent).not.toContain(t('popup.result.title'));
+});

@@ -5,8 +5,10 @@ import Dashboard from '@/entrypoints/dashboard/App';
 import { makeT } from '@/lib/i18n';
 import {
   createResume,
+  deleteResume,
   getResume,
   KEY_ACTIVE_RESUME_ID,
+  listResumes,
   setActiveResumeId,
 } from '@/lib/storage/resume-store';
 
@@ -139,4 +141,62 @@ it('restores focus when the profile panel closes or the delete dialog is cancell
   expect(document.activeElement).toBe(cancel);
   act(() => cancel.click());
   expect(document.activeElement).toBe(trigger);
+});
+
+it('follows the replacement profile when another view deletes the profile with a pending edit', async () => {
+  vi.useFakeTimers();
+  const first = await createResume('First');
+  const second = await createResume('Second');
+  await setActiveResumeId(first.meta.id);
+  await act(async () => root.render(<Dashboard />));
+  act(() => editName('Pending edit for deleted profile'));
+
+  await act(async () => {
+    await deleteResume(first.meta.id);
+    for (const listener of listeners) {
+      listener({ [KEY_ACTIVE_RESUME_ID]: { oldValue: first.meta.id, newValue: second.meta.id } }, 'local');
+    }
+  });
+
+  expect(nameField().value).toBe('');
+  expect(await getResume(first.meta.id)).toBeNull();
+  act(() => editName('Replacement profile edit'));
+  await act(async () => vi.advanceTimersByTimeAsync(500));
+  expect((await getResume(second.meta.id))?.basic.name).toBe('Replacement profile edit');
+
+  const trigger = host.querySelector<HTMLButtonElement>(`[aria-label="${t('popup.switchProfile')}"]`)!;
+  act(() => trigger.click());
+  const create = [...host.querySelectorAll('button')].find((item) => item.textContent === t('resume.new'))!;
+  await act(async () => create.click());
+  expect((await listResumes()).map((resume) => resume.meta.id)).toContain(second.meta.id);
+  expect(await listResumes()).toHaveLength(2);
+});
+
+it('retains the pending edit when the profile still exists and storage rejects the write', async () => {
+  vi.useFakeTimers();
+  const first = await createResume('First');
+  const second = await createResume('Second');
+  await setActiveResumeId(first.meta.id);
+  await act(async () => root.render(<Dashboard />));
+  act(() => editName('Retried edit'));
+  const storage = vi.spyOn(chrome.storage.local, 'set');
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  try {
+    await act(async () => {
+      await setActiveResumeId(second.meta.id);
+      storage.mockRejectedValueOnce(new Error('Temporary storage failure'));
+      for (const listener of listeners) listener({ [KEY_ACTIVE_RESUME_ID]: { newValue: second.meta.id } }, 'local');
+    });
+    expect(consoleError).toHaveBeenCalledWith('Profile sync failed:', expect.any(Error));
+    expect(nameField().value).toBe('Retried edit');
+    expect((await getResume(first.meta.id))?.basic.name).toBe('');
+
+    await act(async () => switchFromAnotherView(second.meta.id));
+    expect((await getResume(first.meta.id))?.basic.name).toBe('Retried edit');
+    expect(nameField().value).toBe('');
+  } finally {
+    storage.mockRestore();
+    consoleError.mockRestore();
+  }
 });

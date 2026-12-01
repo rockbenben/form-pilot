@@ -87,7 +87,11 @@ function StatusBar({ segments, t }: { segments: Segment[]; t: (k: string) => str
   );
 }
 
-function OutcomeRow({ outcome, t }: { outcome: Outcome; t: (k: string) => string }) {
+function OutcomeRow({ outcome, t, retryDisabled }: {
+  outcome: Outcome;
+  t: (k: string) => string;
+  retryDisabled: boolean;
+}) {
   const danger = outcome.kind === 'error';
   return (
     <div
@@ -100,6 +104,7 @@ function OutcomeRow({ outcome, t }: { outcome: Outcome; t: (k: string) => string
       {danger && outcome.retry && (
         <button
           onClick={outcome.retry}
+          disabled={retryDisabled}
           className="fp-focus -ms-2 mt-1 px-2 py-0.5 rounded-full text-xs font-medium text-link hover:bg-tint transition-colors"
         >
           {t('dialog.retry')}
@@ -114,6 +119,7 @@ export default function App() {
   const { t } = i18n;
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [activeResume, setActiveResume] = useState<Resume | null>(null);
+  const [switching, setSwitching] = useState(false);
   const [filling, setFilling] = useState(false);
   const [fillResult, setFillResult] = useState<FillSummary | null>(null);
   const [fillOutcome, setFillOutcome] = useState<Outcome | null>(null);
@@ -122,6 +128,7 @@ export default function App() {
   const [disabledDomain, setDisabledDomain] = useState<string | null>(null);
   const [siteHost, setSiteHost] = useState<string | null>(null);
   const [quietPage, setQuietPage] = useState(false);
+  const profileBusy = switching || filling || saving === 'writeback';
 
   useEffect(() => {
     async function init() {
@@ -150,12 +157,21 @@ export default function App() {
   }, []);
 
   async function handleSwitchResume(id: string) {
-    const next = resumes.find((r) => r.meta.id === id) ?? null;
+    if (profileBusy || id === activeResume?.meta.id) return;
+    const next = resumes.find((r) => r.meta.id === id);
     if (!next) return;
-    await setActiveResumeId(id);
-    setActiveResume(next);
-    setFillResult(null);
-    setFillOutcome(null);
+    setSwitching(true);
+    try {
+      await setActiveResumeId(id);
+      setActiveResume(next);
+      setFillResult(null);
+      setFillOutcome(null);
+      setSaveOutcome(null);
+    } catch {
+      setSaveOutcome({ text: t('popup.save.error'), kind: 'error' });
+    } finally {
+      setSwitching(false);
+    }
   }
 
   async function handleUndoDisable() {
@@ -169,6 +185,7 @@ export default function App() {
   }
 
   async function handleFill() {
+    if (profileBusy) return;
     setFilling(true);
     setFillResult(null);
     setFillOutcome(null);
@@ -187,12 +204,18 @@ export default function App() {
   }
 
   async function handleSave(type: SaveType) {
+    const resumeId = type === 'writeback' ? activeResume?.meta.id : undefined;
+    if (saving || (type === 'writeback' && (profileBusy || !resumeId))) return;
     setSaving(type);
     setSaveOutcome(null);
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (tab?.id == null) throw new Error('no tab');
-      const res = await chrome.tabs.sendMessage(tab.id, { type: 'TRIGGER_SAVE', save: type });
+      const res = await chrome.tabs.sendMessage(tab.id, {
+        type: 'TRIGGER_SAVE',
+        save: type,
+        ...(resumeId ? { resumeId } : {}),
+      });
       const outcome = outcomeFrom(res, t, 'popup.save.error');
       setSaveOutcome(outcome && outcome.kind === 'error' ? { ...outcome, retry: () => handleSave(type) } : outcome);
     } catch {
@@ -278,8 +301,9 @@ export default function App() {
                 <select
                   aria-label={t('popup.switchProfile')}
                   value={activeResume.meta.id}
+                  disabled={profileBusy}
                   onChange={(e) => handleSwitchResume(e.target.value)}
-                  className="fp-input py-1.5 text-sm font-medium"
+                  className="fp-input py-1.5 text-sm font-medium disabled:opacity-70 disabled:cursor-wait"
                 >
                   {resumes.map((r) => (
                     <option key={r.meta.id} value={r.meta.id}>
@@ -327,10 +351,10 @@ export default function App() {
           <>
             <button
               onClick={handleFill}
-              disabled={filling}
+              disabled={profileBusy}
               className={`fp-focus w-full py-2.5 px-4 rounded-xl text-sm font-semibold transition-colors
                 bg-primary hover:bg-primary-hover text-on-primary shadow-xs inline-flex items-center justify-center gap-1.5
-                ${filling ? 'opacity-70 cursor-wait' : ''}`}
+                ${profileBusy ? 'opacity-70 cursor-wait' : ''}`}
             >
               <BoltIcon size={15} />
               {filling ? t('popup.filling') : t('popup.fill')}
@@ -346,7 +370,7 @@ export default function App() {
                 {t('popup.fill.empty', { n: fillResult.empty })}
               </button>
             )}
-            {fillOutcome && <OutcomeRow outcome={fillOutcome} t={t} />}
+            {fillOutcome && <OutcomeRow outcome={fillOutcome} t={t} retryDisabled={profileBusy} />}
           </>
         )}
       </div>
@@ -359,15 +383,16 @@ export default function App() {
         <div className="fp-card overflow-hidden divide-y divide-line">
           {SAVE_ACTIONS.map(({ type, titleKey, descKey, Icon }) => {
             const needsProfile = type === 'writeback' && !activeResume;
+            const blocked = saving !== null || (type === 'writeback' && profileBusy);
             const isBusy = saving === type;
             return (
               <button
                 key={type}
                 onClick={() => handleSave(type)}
-                disabled={saving !== null || needsProfile}
+                disabled={blocked || needsProfile}
                 title={needsProfile ? t('capture.toast.noActiveResume') : undefined}
                 className={`fp-focus w-full px-3 py-2.5 flex items-center gap-2.5 text-start transition-colors
-                  hover:bg-sunken ${saving !== null ? 'opacity-65 cursor-wait' : needsProfile ? 'opacity-45 cursor-not-allowed' : ''}`}
+                  hover:bg-sunken ${blocked ? 'opacity-65 cursor-wait' : needsProfile ? 'opacity-45 cursor-not-allowed' : ''}`}
               >
                 <span className="w-7 h-7 rounded-lg bg-tint text-link inline-flex items-center justify-center shrink-0">
                   <Icon size={14} />
@@ -384,7 +409,7 @@ export default function App() {
             );
           })}
         </div>
-        {saveOutcome && <OutcomeRow outcome={saveOutcome} t={t} />}
+        {saveOutcome && <OutcomeRow outcome={saveOutcome} t={t} retryDisabled={profileBusy || saving !== null} />}
       </div>
 
       {/* Footer navigation */}

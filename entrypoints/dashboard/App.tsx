@@ -10,6 +10,7 @@ import {
   KEY_ACTIVE_RESUME_ID,
   listResumes,
   renameResume,
+  ResumeNotFoundError,
   setActiveResumeId,
   updateResume,
 } from '@/lib/storage/resume-store';
@@ -63,6 +64,13 @@ export default function App() {
             pendingRef.current = null;
             setSaveStatus('saved');
             setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 1500);
+          }
+        } catch (err) {
+          if (!(err instanceof ResumeNotFoundError)) throw err;
+          // New edits for the same deleted profile cannot be saved either.
+          if (pendingRef.current?.id === pending.id) {
+            pendingRef.current = null;
+            setSaveStatus('idle');
           }
         } finally {
           saveInFlightRef.current = null;

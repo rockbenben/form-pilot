@@ -229,14 +229,12 @@ async function handleMessage(message: { type: string; [key: string]: unknown }) 
 
     // ── Write-back to resume ─────────────────────────────────────────────
     case 'WRITE_BACK_TO_RESUME': {
-      const { pairs, sourceUrl } = (message as unknown) as {
-        pairs: { resumePath: string; value: string }[];
-        sourceUrl?: string;
-      };
-      const id = await getActiveResumeId();
-      if (!id) return { ok: false, error: 'no active resume' };
+      const { resumeId: id } = message;
+      if (typeof id !== 'string' || !id) return { ok: false, error: 'missing resume id' };
+      const pairs = message.pairs as { resumePath: string; value: string }[];
+      const sourceUrl = typeof message.sourceUrl === 'string' ? message.sourceUrl : '';
       const resume = await getResume(id);
-      if (!resume) return { ok: false, error: 'active resume not found' };
+      if (!resume) return { ok: false, error: 'resume not found' };
 
       // Split pairs: profile multi-value paths go through upsertProfileCandidate,
       // everything else through the legacy applyWriteback.
@@ -265,7 +263,7 @@ async function handleMessage(message: { type: string; [key: string]: unknown }) 
             id,
             resumePath as 'basic.phone' | 'basic.email',
             value,
-            sourceUrl ?? '',
+            sourceUrl,
           );
         }
       }

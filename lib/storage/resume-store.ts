@@ -11,6 +11,12 @@ export const KEY_ACTIVE_RESUME_ID = 'formpilot:activeResumeId';
  */
 export const INVALID_BACKUP_ERROR = 'formpilot:invalid-backup';
 
+export class ResumeNotFoundError extends Error {
+  constructor(id: string) {
+    super(`Resume not found: ${id}`);
+  }
+}
+
 const BASIC_STRING_KEYS = [
   'name', 'nameEn', 'gender', 'birthday', 'nationality', 'ethnicity',
   'politicalStatus', 'location', 'workStartDate', 'currentSalary', 'jobStatus',
@@ -216,7 +222,7 @@ export async function getResume(id: string): Promise<Resume | null> {
 export async function updateResume(id: string, patch: ResumePatch): Promise<Resume> {
   const all = await readAll();
   const idx = all.findIndex((r) => r.meta.id === id);
-  if (idx === -1) throw new Error(`Resume not found: ${id}`);
+  if (idx === -1) throw new ResumeNotFoundError(id);
 
   const existing = all[idx];
   const updated: Resume = {

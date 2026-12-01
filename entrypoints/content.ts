@@ -318,21 +318,29 @@ export default defineContentScript({
       }
     }
 
-    async function handleWriteBack(): Promise<{ ok: boolean; msg: string }> {
-      const resume = await fetchActiveResume();
-      if (!resume) return { ok: false, msg: t('capture.toast.noActiveResume') };
+    async function handleWriteBack(resumeId?: string): Promise<{ ok: boolean; msg: string }> {
+      const id = resumeId ?? (await fetchActiveResume())?.meta.id;
+      if (!id) return { ok: false, msg: t('capture.toast.noActiveResume') };
       const adapter = findAdapter(window.location.href);
       const items = await scanFields(document, adapter);
       const pairs = collectWriteBack(items);
       if (pairs.length === 0) return { ok: false, msg: t('capture.toast.nothingToWriteBack') };
-      const res = await chrome.runtime.sendMessage({ type: 'WRITE_BACK_TO_RESUME', pairs, sourceUrl: window.location.href });
+      const res = await chrome.runtime.sendMessage({
+        type: 'WRITE_BACK_TO_RESUME',
+        resumeId: id,
+        pairs,
+        sourceUrl: window.location.href,
+      });
       if (res?.ok) {
         return {
           ok: true,
           msg: t('capture.toast.writeback.done', { n: res.data.updated, name: res.data.name }),
         };
       }
-      return { ok: false, msg: t('capture.toast.storageFull') };
+      return {
+        ok: false,
+        msg: t(res?.error === 'resume not found' ? 'capture.toast.noActiveResume' : 'popup.save.error'),
+      };
     }
 
     async function handleSaveMemory(): Promise<{ ok: boolean; msg: string }> {
@@ -707,7 +715,7 @@ export default defineContentScript({
 
     // ── TRIGGER_FILL listener — always on (even before mount) ──────────────
     const messageListener = (
-      message: { type?: string; save?: 'draft' | 'writeback' | 'memory'; url?: string },
+      message: { type?: string; save?: 'draft' | 'writeback' | 'memory'; url?: string; resumeId?: string },
       _sender: chrome.runtime.MessageSender,
       sendResponse: (response: unknown) => void,
     ): true | void => {
@@ -736,7 +744,7 @@ export default defineContentScript({
         (async () => {
           const run =
             message.save === 'draft' ? handleSaveDraft
-            : message.save === 'writeback' ? handleWriteBack
+            : message.save === 'writeback' ? () => handleWriteBack(message.resumeId)
             : message.save === 'memory' ? handleSaveMemory
             : null;
           if (!run) { sendResponse({ ok: false }); return; }

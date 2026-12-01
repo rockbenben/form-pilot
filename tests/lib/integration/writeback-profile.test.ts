@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { createResume, getResume, updateResume } from '@/lib/storage/resume-store';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { createResume, deleteResume, getResume, setActiveResumeId, updateResume } from '@/lib/storage/resume-store';
 import { upsertProfileCandidate } from '@/lib/storage/profile-candidates';
 import { applyWriteback } from '@/lib/capture/writeback';
 
@@ -90,5 +90,51 @@ describe('WRITE_BACK_TO_RESUME ordering (regression test)', () => {
     expect(r!.basic.gender).toBe('男');
     expect(r!.basic.phone).toEqual([]);
     expect(r!.basic.email).toEqual([]);
+  });
+});
+
+describe('WRITE_BACK_TO_RESUME target', () => {
+  type Listener = Parameters<typeof chrome.runtime.onMessage.addListener>[0];
+  let listener: Listener;
+
+  beforeAll(async () => {
+    Object.assign(chrome.runtime, { onMessage: { addListener: (handler: Listener) => { listener = handler; } } });
+    vi.stubGlobal('defineBackground', (register: () => void) => register());
+    try {
+      await import('@/entrypoints/background');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  function writeBack(resumeId?: string): Promise<unknown> {
+    return new Promise((resolve) => {
+      listener({
+        type: 'WRITE_BACK_TO_RESUME',
+        resumeId,
+        pairs: [{ resumePath: 'basic.name', value: 'Captured name' }],
+      }, {}, resolve);
+    });
+  }
+
+  it('updates the captured profile even after the active profile changes', async () => {
+    const first = await createResume('First');
+    const second = await createResume('Second');
+    await setActiveResumeId(second.meta.id);
+
+    expect(await writeBack(first.meta.id)).toEqual({ ok: true, data: { updated: 1, name: 'First' } });
+    expect((await getResume(first.meta.id))?.basic.name).toBe('Captured name');
+    expect((await getResume(second.meta.id))?.basic.name).toBe('');
+  });
+
+  it('leaves the active profile untouched when the target is missing or deleted', async () => {
+    const first = await createResume('First');
+    const second = await createResume('Second');
+    await setActiveResumeId(second.meta.id);
+    await deleteResume(first.meta.id);
+
+    expect(await writeBack(first.meta.id)).toEqual({ ok: false, error: 'resume not found' });
+    expect(await writeBack()).toEqual({ ok: false, error: 'missing resume id' });
+    expect((await getResume(second.meta.id))?.basic.name).toBe('');
   });
 });
