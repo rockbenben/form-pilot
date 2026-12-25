@@ -57,19 +57,10 @@ export interface FillResult {
   profileHits?: Array<{ resumePath: string; candidateId: string }>;
 }
 
-export interface StepInfo {
-  index: number;
-  total: number;
-  label: string;
-  isActive: boolean;
-}
-
 export interface PlatformAdapter {
   id: string;
   matchUrl: RegExp | RegExp[];
   version: string;
   scan(doc: Document): FieldMapping[];
   fill(element: Element, value: string, fieldType: InputType): Promise<boolean>;
-  getFormSteps?(): StepInfo[];
-  nextStep?(): Promise<void>;
 }

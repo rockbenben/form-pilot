@@ -5,13 +5,13 @@ import {
   listFormEntries,
   clearAllFormEntries,
   deleteFormEntry,
-} from '@/lib/storage/form-store';
-import { setFormPin, deleteCandidate } from '@/lib/storage/form-store';
-import { addCandidate, updateCandidate } from '@/lib/storage/form-store';
-import { bumpCandidateHit } from '@/lib/storage/form-store';
+} from '@/lib/storage/candidate-store';
+import { setFormPin, deleteCandidate } from '@/lib/storage/candidate-store';
+import { addCandidate, updateCandidate } from '@/lib/storage/candidate-store';
+import { bumpCandidateHit } from '@/lib/storage/candidate-store';
 import { WEAK_CANDIDATE_AGE_MS } from '@/lib/capture/constants';
 import type { CapturedField } from '@/lib/capture/types';
-import { setDomainPref, listFieldDomainPrefs } from '@/lib/storage/domain-prefs-store';
+import { setDomainPref, listFieldDomainPrefs } from '@/lib/storage/candidate-store';
 
 const mk = (
   sig: string,
@@ -396,5 +396,74 @@ describe('bumpCandidateHit', () => {
     await bumpCandidateHit('missing', 'ghost', 'https://x.com/');
     // No throw; store remains empty.
     expect(Object.keys(await listFormEntries())).toEqual([]);
+  });
+});
+
+describe('form-store · legacy schema upgrade and malformed input safety', () => {
+  beforeEach(async () => { await clearAllFormEntries(); });
+
+  it('upgrades legacy single-value formEntries across read, list, pin, and save', async () => {
+    const ts = 1_700_000_000_000;
+    await chrome.storage.local.set({
+      'formpilot:formEntries': {
+        gender: {
+          signature: 'gender',
+          kind: 'radio',
+          value: '1',
+          displayValue: '男',
+          label: '性别',
+          lastUrl: 'https://legacy.example.com/form',
+          updatedAt: ts,
+          hitCount: 4,
+        },
+      },
+    });
+
+    const listed = await listFormEntries();
+    const entry = listed['gender'];
+    expect(entry).toBeDefined();
+    expect(entry.pinnedId).toBeNull();
+    expect(entry.label).toBe('性别');
+    expect(entry.kind).toBe('radio');
+    expect(entry.candidates).toEqual([
+      {
+        id: 'legacy:gender',
+        value: '1',
+        displayValue: '男',
+        hitCount: 4,
+        createdAt: ts,
+        updatedAt: ts,
+        lastUrl: 'https://legacy.example.com/form',
+      },
+    ]);
+
+    const read = await getFormEntry('gender');
+    expect(read?.candidates[0].id).toBe('legacy:gender');
+
+    await setFormPin('gender', 'legacy:gender');
+    expect((await getFormEntry('gender'))?.pinnedId).toBe('legacy:gender');
+
+    await saveFormEntries([mk('gender', '2', 'radio', '女')], 'https://new.example.com/');
+    const afterSave = await getFormEntry('gender');
+    expect(afterSave?.candidates).toHaveLength(2);
+    expect(afterSave?.pinnedId).toBe('legacy:gender');
+  });
+
+  it('does not store undefined label or clobber existing non-empty label when label is undefined', async () => {
+    await saveFormEntries(
+      [{ ...mk('bio', 'v1', 'text'), label: 'Bio' }],
+      'https://a.com/',
+    );
+    await saveFormEntries(
+      [{ ...mk('bio', 'v2', 'text'), label: undefined as unknown as string }],
+      'https://b.com/',
+    );
+    expect((await getFormEntry('bio'))?.label).toBe('Bio');
+
+    await saveFormEntries(
+      [{ ...mk('fresh', 'v1', 'text'), label: undefined as unknown as string }],
+      'https://a.com/',
+    );
+    expect((await getFormEntry('fresh'))?.label).toBe('');
   });
 });

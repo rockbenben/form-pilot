@@ -37,7 +37,7 @@ export function FormField({
         <textarea
           id={fieldId}
           className="fp-input resize-none"
-          value={value as string}
+          value={(value ?? '') as string}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           rows={rows}
@@ -48,7 +48,7 @@ export function FormField({
             id={fieldId}
             type={type}
             className="fp-input"
-            value={value as string}
+            value={(value ?? '') as string}
             onChange={(e) => onChange(e.target.value)}
             placeholder={placeholder}
             {...(suggestions?.length ? { list: listId } : {})}
@@ -82,17 +82,18 @@ export function TagListField({
   const { t } = useI18n();
   const fieldId = useId();
   const [input, setInput] = useState('');
+  const safeTags = Array.isArray(tags) ? tags : [];
 
   const addTag = () => {
     const trimmed = input.trim();
-    if (trimmed && !tags.includes(trimmed)) {
-      onChange([...tags, trimmed]);
+    if (trimmed && !safeTags.includes(trimmed)) {
+      onChange([...safeTags, trimmed]);
     }
     setInput('');
   };
 
   const removeTag = (index: number) => {
-    onChange(tags.filter((_, i) => i !== index));
+    onChange(safeTags.filter((_, i) => i !== index));
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -105,9 +106,9 @@ export function TagListField({
   return (
     <div className="mb-3.5 last:mb-0">
       <label htmlFor={fieldId} className={labelBase}>{label}</label>
-      {tags.length > 0 && (
+      {safeTags.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-2">
-          {tags.map((tag, i) => (
+          {safeTags.map((tag, i) => (
             <span
               key={i}
               className="inline-flex items-center gap-1 ps-2.5 pe-1 py-0.5 bg-tint text-link rounded-full text-xs font-medium"

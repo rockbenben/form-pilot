@@ -23,8 +23,8 @@ export function countFields(resume: Resume): { filled: number; total: number } {
   let filled = 0;
   let total = 0;
 
-  const countString = (v: string) => { total++; if (v && v.trim()) filled++; };
-  const countArray = (v: unknown[]) => { total++; if (v.length > 0) filled++; };
+  const countString = (v: string | undefined) => { total++; if (typeof v === 'string' && v.trim()) filled++; };
+  const countArray = (v: unknown[] | undefined) => { total++; if (Array.isArray(v) && v.length > 0) filled++; };
 
   // Basic info
   const b = resume.basic;
@@ -67,9 +67,13 @@ export function countFields(resume: Resume): { filled: number; total: number } {
 
   // Custom fields count as one group only when the user has any, so their
   // denominator changes from /21 to /22 instead of silently ignoring the data.
-  if (resume.custom.length > 0) {
+  if (Array.isArray(resume.custom) && resume.custom.length > 0) {
     total++;
-    if (resume.custom.some((c) => c.key.trim() && c.value.trim())) filled++;
+    if (
+      resume.custom.some(
+        (c) => typeof c?.key === 'string' && c.key.trim() && typeof c?.value === 'string' && c.value.trim(),
+      )
+    ) filled++;
   }
 
   return { filled, total };

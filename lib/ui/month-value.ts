@@ -15,12 +15,12 @@ const MONTH_VALUE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** Is this stored value something the picker can render? (Empty is renderable.) */
 export function monthShows(value: string): boolean {
-  return value === '' || MONTH_VALUE.test(value);
+  return !value || MONTH_VALUE.test(value);
 }
 
 /** What to put in the box's `value`: nothing it cannot display. */
 export function monthBoxValue(value: string): string {
-  return monthShows(value) ? value : '';
+  return monthShows(value) ? (value ?? '') : '';
 }
 
 /**

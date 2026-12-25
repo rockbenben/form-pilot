@@ -4,7 +4,7 @@ import type { Resume } from '@/lib/storage/types';
 import { createEmptyResume } from '@/lib/storage/types';
 import { computeSignatureFor } from '@/lib/capture/signature';
 import type { PageMemoryEntry } from '@/lib/capture/types';
-import type { FormEntriesMap } from '@/lib/storage/form-store';
+import type { FormEntriesMap } from '@/lib/storage/candidate-store';
 
 function buildForm(fields: { label: string; name: string; type?: string }[]): HTMLFormElement {
   const form = document.createElement('form');

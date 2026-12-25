@@ -21,14 +21,14 @@
 
 import type { FieldCandidate } from './candidate';
 import type { InputType } from '@/lib/engine/adapters/types';
-import type { CandidatePickerProps } from '@/components/capture/CandidatePicker';
 import {
   mountCandidatePicker,
+  type CandidatePickerProps,
   type MountedCandidatePicker,
 } from '@/components/capture/mount-candidate-picker';
 import { detectElementKind } from './element-value';
 import { fillElement } from '@/lib/engine/heuristic/fillers';
-import type { Locale } from '@/lib/i18n';
+import type { Locale } from '@/lib/i18n/core';
 
 export type Translate = (key: string, vars?: Record<string, string | number>) => string;
 

@@ -1,4 +1,6 @@
 import { type Settings, DEFAULT_SETTINGS } from './types';
+import { serializeKey } from './candidate-store';
+import { asRecord, isRecord } from './coerce';
 
 const SETTINGS_KEY = 'formpilot:settings';
 
@@ -15,6 +17,35 @@ const LEGACY_DEFAULT_DOMAINS = [
   'hotjob.cn', 'beisen.com', 'feishu.cn',
 ] as const;
 
+function normalizeSiteOverrides(raw: unknown): Record<string, 'always' | 'never'> {
+  if (!isRecord(raw)) return {};
+  const out: Record<string, 'always' | 'never'> = {};
+  for (const [domain, val] of Object.entries(raw)) {
+    if (val === 'always' || val === 'never') out[domain] = val;
+  }
+  return out;
+}
+
+export function normalizeSettings(raw: unknown): Settings {
+  const rec = asRecord(raw);
+  const pos = rec.toolbarPosition;
+  const toolbarPosition =
+    isRecord(pos) &&
+    typeof pos.x === 'number' && Number.isFinite(pos.x) &&
+    typeof pos.y === 'number' && Number.isFinite(pos.y)
+      ? { x: pos.x, y: pos.y }
+      : { ...DEFAULT_SETTINGS.toolbarPosition };
+
+  return {
+    toolbarPosition,
+    skipSensitive: typeof rec.skipSensitive === 'boolean' ? rec.skipSensitive : DEFAULT_SETTINGS.skipSensitive,
+    triggerMode: rec.triggerMode === 'auto' || rec.triggerMode === 'manual'
+      ? rec.triggerMode
+      : DEFAULT_SETTINGS.triggerMode,
+    siteOverrides: normalizeSiteOverrides(rec.siteOverrides),
+  };
+}
+
 /**
  * Fold a legacy `allowedDomains` list into `siteOverrides`.
  *
@@ -23,11 +54,11 @@ const LEGACY_DEFAULT_DOMAINS = [
  * they are discarded. Returns the migrated object, or null when there is
  * nothing to do.
  */
-function migrateAllowedDomains(base: Partial<Settings>): Partial<Settings> | null {
-  const legacy = (base as { allowedDomains?: unknown }).allowedDomains;
+function migrateAllowedDomains(base: Record<string, unknown>): Record<string, unknown> | null {
+  const legacy = base.allowedDomains;
   if (!Array.isArray(legacy)) return null;
   const shipped = new Set<string>(LEGACY_DEFAULT_DOMAINS.map((d) => d.toLowerCase()));
-  const overrides: Record<string, 'always' | 'never'> = { ...(base.siteOverrides ?? {}) };
+  const overrides = normalizeSiteOverrides(base.siteOverrides);
   for (const raw of legacy) {
     const d = String(raw).trim().replace(/^\.+/, '').toLowerCase();
     if (!d || shipped.has(d)) continue;
@@ -35,14 +66,14 @@ function migrateAllowedDomains(base: Partial<Settings>): Partial<Settings> | nul
     if (d in overrides) continue;
     overrides[d] = 'always';
   }
-  const { allowedDomains: _legacy, ...rest } = base as Partial<Settings> & { allowedDomains?: unknown };
+  const { allowedDomains: _legacy, ...rest } = base;
   return { ...rest, siteOverrides: overrides };
 }
 
 /** Return stored settings, falling back to defaults for any missing fields. */
 export async function getSettings(): Promise<Settings> {
   const localResult = await chrome.storage.local.get(SETTINGS_KEY);
-  let base = (localResult[SETTINGS_KEY] as Partial<Settings> | undefined) ?? {};
+  let base = asRecord(localResult[SETTINGS_KEY]);
 
   // Lazy migration. A failure here must never block startup — worst case the
   // user re-adds a site override by hand.
@@ -56,31 +87,35 @@ export async function getSettings(): Promise<Settings> {
     /* ignore — treat as if there were no legacy field */
   }
 
-  const merged: Settings = { ...DEFAULT_SETTINGS, ...base };
-  // Hand callers a fresh object so ad-hoc mutations never touch the DEFAULT
-  // export or the in-memory stored snapshot.
-  return { ...merged, siteOverrides: { ...merged.siteOverrides } };
+  return normalizeSettings(base);
 }
 
 /** Shallow-merge a partial settings object and persist the result. */
-export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
-  const current = await getSettings();
-  let updated: Settings = { ...current, ...patch };
+export function updateSettings(patch: Partial<Settings>): Promise<Settings> {
+  return serializeKey(SETTINGS_KEY, async () => {
+    const current = await getSettings();
+    let merged: Record<string, unknown> = { ...current, ...patch };
+    try {
+      const migrated = migrateAllowedDomains(merged);
+      if (migrated) merged = migrated;
+    } catch { /* ignore */ }
+    const updated = normalizeSettings(merged);
+    await chrome.storage.local.set({ [SETTINGS_KEY]: updated });
+    return updated;
+  });
+}
 
-  // A patch may still carry a legacy `allowedDomains` field — e.g. a caller
-  // that read stale pre-migration storage before writing it back. Re-run the
-  // same migration getSettings() runs so it's folded into siteOverrides
-  // immediately instead of being persisted raw. Must never block an update.
-  try {
-    const migrated = migrateAllowedDomains(updated);
-    if (migrated) {
-      updated = migrated as Settings;
-    }
-  } catch {
-    /* ignore — treat as if there were no legacy field */
-  }
-
-  await chrome.storage.local.set({ [SETTINGS_KEY]: updated });
-
-  return updated;
+export function setSiteOverride(
+  domain: string,
+  value: 'always' | 'never' | null,
+): Promise<Settings> {
+  return serializeKey(SETTINGS_KEY, async () => {
+    const current = await getSettings();
+    const next = { ...current.siteOverrides };
+    if (value === null) delete next[domain];
+    else next[domain] = value;
+    const updated: Settings = { ...current, siteOverrides: next };
+    await chrome.storage.local.set({ [SETTINGS_KEY]: updated });
+    return updated;
+  });
 }

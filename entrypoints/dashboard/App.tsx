@@ -1,5 +1,5 @@
 import './style.css';
-import { BoltIcon, UploadIcon } from '@/lib/ui/icons';
+import { GitHubIcon, PlusIcon, UploadIcon } from '@/lib/ui/icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { Resume, ResumePatch } from '@/lib/storage/types';
 import {
@@ -14,42 +14,59 @@ import {
   setActiveResumeId,
   updateResume,
 } from '@/lib/storage/resume-store';
-
 import { coalescePendingPatch } from './coalesce-patch';
 import { mergeResumePatch } from '@/lib/storage/merge-resume-patch';
-import Sidebar, { type SectionId } from '@/components/popup/Sidebar';
 import ResumeSelector from '@/components/popup/ResumeSelector';
 import ImportDialog from '@/components/popup/ImportDialog';
 import { countFields } from '@/lib/storage/resume-utils';
 import SectionErrorBoundary from '@/components/popup/SectionErrorBoundary';
-import PageHeading from '@/components/popup/PageHeading';
 import { I18nContext, useI18nProvider } from '@/lib/i18n';
+import { importBackupFile, importErrorKey } from '@/lib/import/import-file';
+import DropImportZone from '@/components/popup/DropImportZone';
 
 import BasicInfoSection from '@/components/popup/sections/BasicInfo';
-import EducationSection from '@/components/popup/sections/Education';
-import WorkSection from '@/components/popup/sections/Work';
-import ProjectsSection from '@/components/popup/sections/Projects';
-import SkillsSection from '@/components/popup/sections/Skills';
-import JobPreferenceSection from '@/components/popup/sections/JobPreference';
+import {
+  EducationSection,
+  JobPreferenceSection,
+  ProjectsSection,
+  SkillsSection,
+  WorkSection,
+} from '@/components/popup/sections/SchemaSections';
 import CustomFieldsSection from '@/components/popup/sections/CustomFields';
 import SettingsSection from '@/components/popup/sections/Settings';
 import SavedPagesSection from '@/components/popup/sections/SavedPages';
 
-const PROFILE_SECTIONS = new Set<SectionId>([
+type TopTab = 'profile' | 'memory' | 'settings';
+type OptionalSection = 'projects' | 'skills' | 'jobPreference' | 'custom';
+
+const REPO_URL = 'https://github.com/rockbenben/form-pilot';
+
+const PROFILE_ANCHORS = new Set([
   'basic', 'education', 'work', 'projects', 'skills', 'jobPreference', 'custom',
 ]);
 
+function resolveTabFromHash(rawHash: string): { tab: TopTab; anchor?: string; openImport?: boolean } {
+  if (rawHash === 'import') return { tab: 'profile', openImport: true };
+  if (rawHash === 'settings') return { tab: 'settings' };
+  if (rawHash === 'savedPages' || rawHash === 'memory') return { tab: 'memory' };
+  if (PROFILE_ANCHORS.has(rawHash)) return { tab: 'profile', anchor: rawHash };
+  return { tab: 'profile' };
+}
+
 export default function App() {
   const i18n = useI18nProvider();
+  const { t } = i18n;
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [section, setSection] = useState<SectionId>('basic');
-  const [importMode, setImportMode] = useState<'resume' | 'json' | null>(null);
+  const [tab, setTab] = useState<TopTab>('profile');
+  const [importOpen, setImportOpen] = useState(false);
+  const [openedOptional, setOpenedOptional] = useState<Set<OptionalSection>>(new Set());
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [inlineImporting, setInlineImporting] = useState(false);
+  const [inlineImportErr, setInlineImportErr] = useState('');
 
   const pendingRef = useRef<{ id: string; patch: ResumePatch } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
   const saveInFlightRef = useRef<Promise<void> | null>(null);
   const loadRevisionRef = useRef(0);
 
@@ -67,7 +84,6 @@ export default function App() {
           }
         } catch (err) {
           if (!(err instanceof ResumeNotFoundError)) throw err;
-          // New edits for the same deleted profile cannot be saved either.
           if (pendingRef.current?.id === pending.id) {
             pendingRef.current = null;
             setSaveStatus('idle');
@@ -87,7 +103,6 @@ export default function App() {
         await flushPendingSave();
         const [all, storedActiveId] = await Promise.all([listResumes(), getActiveResumeId()]);
         if (revision !== loadRevisionRef.current) return;
-        // An edit can arrive while storage is being read. Save it before switching profiles.
         if (pendingRef.current) continue;
         setResumes(all);
         setActiveId(all.find((r) => r.meta.id === storedActiveId)?.meta.id ?? all[0]?.meta.id ?? null);
@@ -106,21 +121,29 @@ export default function App() {
 
   const activeResume = resumes.find((r) => r.meta.id === activeId) ?? null;
 
-  const VALID_SECTIONS: SectionId[] = [
-    'basic', 'education', 'work', 'projects', 'skills',
-    'jobPreference', 'custom', 'savedPages', 'settings',
-  ];
+  const focusAnchor = useCallback((anchor?: string) => {
+    if (!anchor) return;
+    if (anchor === 'projects' || anchor === 'skills' || anchor === 'jobPreference' || anchor === 'custom') {
+      setOpenedOptional((prev) => new Set(prev).add(anchor));
+    }
+    setTimeout(() => {
+      const el = document.getElementById(`section-${anchor}`);
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 40);
+  }, []);
 
   useEffect(() => {
-    const hash = window.location.hash.slice(1);
-    if (hash === 'import') {
-      setImportMode('resume');
-      setSection('basic');
-      window.history.replaceState(null, '', '#basic');
-    } else if (hash && (VALID_SECTIONS as string[]).includes(hash)) {
-      setSection(hash as SectionId);
+    const parsed = resolveTabFromHash(window.location.hash.slice(1));
+    setTab(parsed.tab);
+    if (parsed.openImport) {
+      setImportOpen(true);
+      window.history.replaceState(null, '', '#profile');
+    } else if (parsed.anchor) {
+      focusAnchor(parsed.anchor);
     }
-  }, []);
+  }, [focusAnchor]);
 
   const didSyncHash = useRef(false);
   useEffect(() => {
@@ -129,21 +152,22 @@ export default function App() {
       return;
     }
     if (typeof window === 'undefined') return;
-    if (window.location.hash.slice(1) !== section) {
-      window.history.replaceState(null, '', `#${section}`);
+    const nextHash = tab === 'memory' ? 'savedPages' : tab;
+    if (window.location.hash.slice(1) !== nextHash) {
+      window.history.replaceState(null, '', `#${nextHash}`);
     }
-  }, [section]);
+  }, [tab]);
 
   useEffect(() => {
     function onHashChange() {
-      const h = window.location.hash.slice(1);
-      if ((VALID_SECTIONS as string[]).includes(h)) {
-        setSection(h as SectionId);
-      }
+      const parsed = resolveTabFromHash(window.location.hash.slice(1));
+      setTab(parsed.tab);
+      if (parsed.openImport) setImportOpen(true);
+      if (parsed.anchor) focusAnchor(parsed.anchor);
     }
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  }, [focusAnchor]);
 
   useEffect(() => () => {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -256,199 +280,264 @@ export default function App() {
     }
   }, [activeId, resumes]);
 
-  const SECTION_TITLES: Partial<Record<SectionId, string>> = {
-    basic: 'basic.title',
-    education: 'education.title',
-    work: 'work.title',
-    projects: 'projects.title',
-    skills: 'skills.title',
-    jobPreference: 'jobPref.title',
-    custom: 'custom.title',
-    savedPages: 'nav.savedPages',
+  const handleInlineImport = async (file: File) => {
+    setInlineImporting(true);
+    setInlineImportErr('');
+    try {
+      await importBackupFile(file);
+      await syncResumes();
+    } catch (err) {
+      setInlineImportErr(t(importErrorKey(err)));
+    } finally {
+      setInlineImporting(false);
+    }
   };
 
-  function renderContent() {
-    if (section === 'settings') {
-      return <SettingsSection />;
-    }
+  const isEmptyProfile = Boolean(activeResume && countFields(activeResume).filled === 0);
 
-    if (section === 'savedPages') {
-      return <SavedPagesSection />;
-    }
+  const hasProjects = Boolean(activeResume && activeResume.projects.length > 0);
+  const hasSkills = Boolean(
+    activeResume && (
+      activeResume.skills.languages.length > 0 ||
+      activeResume.skills.tools.length > 0 ||
+      activeResume.skills.certificates.length > 0
+    ),
+  );
+  const hasJobPref = Boolean(
+    activeResume && (
+      activeResume.jobPreference.positions.length > 0 ||
+      activeResume.jobPreference.industries.length > 0 ||
+      (activeResume.jobPreference.salaryRange ?? '').trim() ||
+      (activeResume.jobPreference.jobType ?? '').trim() ||
+      (activeResume.jobPreference.availableDate ?? '').trim()
+    ),
+  );
+  const hasCustom = Boolean(activeResume && activeResume.custom.length > 0);
 
-    if (!activeResume) {
-      return (
-        <div className="fp-card p-8 flex items-center justify-center text-ink2 text-sm">
-          {i18n.t('popup.noResume')}
-        </div>
-      );
-    }
+  const showProjects = hasProjects || openedOptional.has('projects');
+  const showSkills = hasSkills || openedOptional.has('skills');
+  const showJobPref = hasJobPref || openedOptional.has('jobPreference');
+  const showCustom = hasCustom || openedOptional.has('custom');
 
-    switch (section) {
-      case 'basic':
-        return (
-          <BasicInfoSection
-            data={activeResume.basic}
-            onChange={(patch) => handleUpdate({ basic: patch })}
-            flushPendingSave={flushPendingSave}
-            refreshFromStorage={refreshActiveResume}
-          />
-        );
-      case 'education':
-        return (
-          <EducationSection
-            data={activeResume.education}
-            onChange={(items) => handleUpdate({ education: items })}
-          />
-        );
-      case 'work':
-        return (
-          <WorkSection
-            data={activeResume.work}
-            onChange={(items) => handleUpdate({ work: items })}
-          />
-        );
-      case 'projects':
-        return (
-          <ProjectsSection
-            data={activeResume.projects}
-            onChange={(items) => handleUpdate({ projects: items })}
-          />
-        );
-      case 'skills':
-        return (
-          <SkillsSection
-            data={activeResume.skills}
-            onChange={(patch) => handleUpdate({ skills: { ...activeResume.skills, ...patch } })}
-          />
-        );
-      case 'jobPreference':
-        return (
-          <JobPreferenceSection
-            data={activeResume.jobPreference}
-            onChange={(patch) =>
-              handleUpdate({ jobPreference: { ...activeResume.jobPreference, ...patch } })
-            }
-          />
-        );
-      case 'custom':
-        return (
-          <CustomFieldsSection
-            data={activeResume.custom}
-            onChange={(items) => handleUpdate({ custom: items })}
-          />
-        );
-      default:
-        return null;
-    }
-  }
+  const collapsedOptionals: Array<{ id: OptionalSection; label: string }> = [
+    ...(!showProjects ? [{ id: 'projects' as const, label: t('projects.title') }] : []),
+    ...(!showSkills ? [{ id: 'skills' as const, label: t('skills.title') }] : []),
+    ...(!showJobPref ? [{ id: 'jobPreference' as const, label: t('jobPref.title') }] : []),
+    ...(!showCustom ? [{ id: 'custom' as const, label: t('custom.title') }] : []),
+  ];
 
-  const closeImport = useCallback(() => setImportMode(null), []);
-  const openImport = () => setImportMode(activeResume && countFields(activeResume).filled === 0 ? 'resume' : 'json');
-
-  const showOnboarding =
-    Boolean(activeResume && countFields(activeResume).filled === 0) &&
-    PROFILE_SECTIONS.has(section);
+  const TOP_TABS: Array<{ id: TopTab; label: string }> = [
+    { id: 'profile', label: t('dashboard.tab.profile') },
+    { id: 'memory', label: t('dashboard.tab.memory') },
+    { id: 'settings', label: t('nav.settings') },
+  ];
 
   return (
     <I18nContext.Provider value={i18n}>
-    <div className="min-h-screen bg-sunken text-ink flex">
-      {/* Left Sticky Workspace Sidebar */}
-      <aside className="w-64 shrink-0 border-e border-line bg-canvas flex flex-col sticky top-0 h-screen">
-        {/* Brand + save status */}
-        <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-2 shrink-0">
-          <div className="inline-flex items-center gap-2">
-            <span className="w-7 h-7 rounded-lg bg-primary text-on-primary inline-flex items-center justify-center shadow-xs">
-              <BoltIcon size={15} />
-            </span>
-            <span className="text-base font-bold tracking-tight text-ink">{i18n.t('app.name')}</span>
-          </div>
-          {saveStatus === 'saving' && (
-            <span className="text-[11px] font-medium text-ink2">{i18n.t('status.saving')}</span>
-          )}
-          {saveStatus === 'saved' && (
-            <span className="text-[11px] font-medium text-success">{i18n.t('status.saved')}</span>
-          )}
-        </div>
+      <div className="min-h-screen bg-sunken text-ink flex flex-col">
+        <header className="sticky top-0 z-20 h-14 border-b border-line bg-canvas/95 backdrop-blur">
+          <div className="max-w-4xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <ResumeSelector
+                resumes={resumes}
+                activeId={activeId}
+                onSelect={handleSelectResume}
+                onCreate={handleCreateResume}
+                onDelete={handleDeleteResume}
+                onRename={handleRenameResume}
+                onExport={handleExport}
+              />
+            </div>
 
-        {/* Profile switcher card */}
-        <div className="px-3 pb-2.5 shrink-0">
-          <ResumeSelector
-            resumes={resumes}
-            activeId={activeId}
-            onSelect={handleSelectResume}
-            onCreate={handleCreateResume}
-            onDelete={handleDeleteResume}
-            onRename={handleRenameResume}
-            onExport={handleExport}
-          />
-        </div>
+            <nav role="tablist" className="inline-flex rounded-xl bg-fill p-1 gap-0.5 shrink-0">
+              {TOP_TABS.map((item) => {
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setTab(item.id)}
+                    className={`fp-focus px-3.5 py-1.5 rounded-lg text-xs transition-all ${
+                      active ? 'bg-canvas text-ink font-semibold shadow-xs' : 'text-ink2 hover:text-ink'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </nav>
 
-        {/* Prominent Import CTA */}
-        <div className="px-3 pb-2 shrink-0">
-          <button
-            type="button"
-            onClick={openImport}
-            className="fp-focus w-full py-2 px-3 rounded-xl text-xs font-semibold bg-tint text-link hover:bg-primary hover:text-on-primary transition-colors inline-flex items-center justify-center gap-1.5"
-          >
-            <UploadIcon size={14} />
-            {i18n.t('dashboard.importCta')}
-          </button>
-        </div>
-
-        {/* Grouped Navigation */}
-        <Sidebar active={section} onChange={setSection} resume={activeResume} className="flex-1" />
-      </aside>
-
-      {/* Main Scrollable Content Area */}
-      <main className="flex-1 min-w-0">
-        <div className="max-w-3xl mx-auto px-6 sm:px-10 py-8">
-          {showOnboarding && (
-            <div className="mb-6 rounded-xl border border-primary/25 bg-tint p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-ink">{i18n.t('dashboard.onboarding.title')}</div>
-                <p className="mt-1 text-xs text-ink2 leading-relaxed">{i18n.t('dashboard.onboarding.desc')}</p>
-              </div>
+            <div className="flex items-center gap-2.5 shrink-0">
+              {saveStatus !== 'idle' && (
+                <span className={`hidden sm:inline text-xs font-medium ${saveStatus === 'saved' ? 'text-success' : 'text-ink3'}`}>
+                  {saveStatus === 'saving' ? t('status.saving') : t('status.saved')}
+                </span>
+              )}
               <button
                 type="button"
-                onClick={() => setImportMode('resume')}
-                className="fp-focus shrink-0 px-4 py-2 rounded-xl text-xs font-semibold bg-primary text-on-primary hover:bg-primary-hover transition-colors inline-flex items-center justify-center gap-1.5 shadow-xs"
+                onClick={() => setImportOpen(true)}
+                className="fp-focus h-8 px-3 rounded-full text-xs font-semibold bg-primary text-on-primary hover:bg-primary-hover transition-colors inline-flex items-center gap-1.5 shadow-xs"
               >
-                <UploadIcon size={14} />
-                {i18n.t('dashboard.importCta')}
+                <UploadIcon size={13} />
+                <span>{t('dashboard.import')}</span>
               </button>
+              <a
+                href={REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={t('dashboard.github')}
+                title={t('dashboard.github')}
+                className="fp-focus w-8 h-8 rounded-full inline-flex items-center justify-center text-ink2 hover:text-ink hover:bg-fill transition-colors"
+              >
+                <GitHubIcon size={16} />
+              </a>
             </div>
-          )}
+          </div>
+        </header>
 
-          {SECTION_TITLES[section] && (
-            <PageHeading
-              title={i18n.t(SECTION_TITLES[section]!)}
-              hint={section === 'custom' ? i18n.t('custom.description') : undefined}
-            />
-          )}
+        <main className="flex-1 w-full">
+          <div className="max-w-3xl mx-auto px-4 sm:px-8 py-7">
+            <SectionErrorBoundary
+              key={tab === 'profile' ? activeId : tab}
+              resetKey={tab}
+              fallbackTitle={t('section.error.title')}
+              fallbackHint={t('section.error.hint')}
+              t={t}
+              onExport={handleExport}
+            >
+              {tab === 'settings' ? (
+                <SettingsSection />
+              ) : tab === 'memory' ? (
+                <SavedPagesSection />
+              ) : !activeResume ? (
+                <div className="fp-card p-8 flex items-center justify-center text-ink2 text-sm">
+                  {t('popup.noResume')}
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {isEmptyProfile && (
+                    <DropImportZone
+                      variant="inline"
+                      loading={inlineImporting}
+                      title={inlineImporting ? t('import.parsing') : t('dashboard.onboarding.title')}
+                      subtitle={t('dashboard.onboarding.desc')}
+                      error={inlineImportErr}
+                      onFile={(f) => { void handleInlineImport(f); }}
+                    />
+                  )}
 
-          <SectionErrorBoundary
-            key={PROFILE_SECTIONS.has(section) ? activeId : null}
-            resetKey={section}
-            fallbackTitle={i18n.t('section.error.title')}
-            fallbackHint={i18n.t('section.error.hint')}
-            t={i18n.t}
-            onExport={handleExport}
-          >
-            {renderContent()}
-          </SectionErrorBoundary>
-        </div>
-      </main>
+                  <section id="section-basic" className="scroll-mt-20">
+                    <h2 className="text-xs font-semibold text-ink2 uppercase tracking-wider mb-2.5 px-1">
+                      {t('dashboard.section.essential')}
+                    </h2>
+                    <BasicInfoSection
+                      data={activeResume.basic}
+                      onChange={(patch) => handleUpdate({ basic: patch })}
+                      flushPendingSave={flushPendingSave}
+                      refreshFromStorage={refreshActiveResume}
+                    />
+                  </section>
 
-      {/* Import dialog */}
-      {importMode && (
-        <ImportDialog
-          onClose={closeImport}
-          onImported={syncResumes}
-          defaultMode={importMode}
-        />
-      )}
-    </div>
+                  <section id="section-education" className="scroll-mt-20">
+                    <h2 className="text-xs font-semibold text-ink2 uppercase tracking-wider mb-2.5 px-1">
+                      {t('education.title')}
+                    </h2>
+                    <EducationSection
+                      data={activeResume.education}
+                      onChange={(items) => handleUpdate({ education: items })}
+                    />
+                  </section>
+
+                  <section id="section-work" className="scroll-mt-20">
+                    <h2 className="text-xs font-semibold text-ink2 uppercase tracking-wider mb-2.5 px-1">
+                      {t('work.title')}
+                    </h2>
+                    <WorkSection
+                      data={activeResume.work}
+                      onChange={(items) => handleUpdate({ work: items })}
+                    />
+                  </section>
+
+                  {showProjects && (
+                    <section id="section-projects" className="scroll-mt-20">
+                      <h2 className="text-xs font-semibold text-ink2 uppercase tracking-wider mb-2.5 px-1">
+                        {t('projects.title')}
+                      </h2>
+                      <ProjectsSection
+                        data={activeResume.projects}
+                        onChange={(items) => handleUpdate({ projects: items })}
+                      />
+                    </section>
+                  )}
+
+                  {showSkills && (
+                    <section id="section-skills" className="scroll-mt-20">
+                      <h2 className="text-xs font-semibold text-ink2 uppercase tracking-wider mb-2.5 px-1">
+                        {t('skills.title')}
+                      </h2>
+                      <SkillsSection
+                        data={activeResume.skills}
+                        onChange={(patch) => handleUpdate({ skills: { ...activeResume.skills, ...patch } })}
+                      />
+                    </section>
+                  )}
+
+                  {showJobPref && (
+                    <section id="section-jobPreference" className="scroll-mt-20">
+                      <h2 className="text-xs font-semibold text-ink2 uppercase tracking-wider mb-2.5 px-1">
+                        {t('jobPref.title')}
+                      </h2>
+                      <JobPreferenceSection
+                        data={activeResume.jobPreference}
+                        onChange={(patch) =>
+                          handleUpdate({ jobPreference: { ...activeResume.jobPreference, ...patch } })
+                        }
+                      />
+                    </section>
+                  )}
+
+                  {showCustom && (
+                    <section id="section-custom" className="scroll-mt-20">
+                      <h2 className="text-xs font-semibold text-ink2 uppercase tracking-wider mb-2.5 px-1">
+                        {t('custom.title')}
+                      </h2>
+                      <CustomFieldsSection
+                        data={activeResume.custom}
+                        onChange={(items) => handleUpdate({ custom: items })}
+                      />
+                    </section>
+                  )}
+
+                  {collapsedOptionals.length > 0 && (
+                    <div className="pt-2 flex flex-wrap items-center gap-2">
+                      {collapsedOptionals.map((sec) => (
+                        <button
+                          key={sec.id}
+                          type="button"
+                          onClick={() => setOpenedOptional((prev) => new Set(prev).add(sec.id))}
+                          className="fp-focus px-3.5 py-2 rounded-xl border border-dashed border-line bg-canvas text-xs font-medium text-ink2 hover:border-primary hover:text-link hover:bg-tint/40 transition-colors inline-flex items-center gap-1.5"
+                        >
+                          <PlusIcon size={13} />
+                          <span>{sec.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </SectionErrorBoundary>
+          </div>
+        </main>
+
+        {importOpen && (
+          <ImportDialog
+            onClose={() => setImportOpen(false)}
+            onImported={syncResumes}
+          />
+        )}
+      </div>
     </I18nContext.Provider>
   );
 }

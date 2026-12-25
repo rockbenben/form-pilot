@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { runFormPhase } from '@/lib/capture/form-phase';
 import { computeSignatureFor } from '@/lib/capture/signature';
-import type { FormEntriesMap, FieldCandidate, FormEntry } from '@/lib/storage/form-store';
+import type { FormEntriesMap, FieldCandidate, FormEntry } from '@/lib/storage/candidate-store';
 import type { CapturedFieldKind } from '@/lib/capture/types';
 import type { ScannedItem } from '@/lib/engine/scanner';
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { getSettings, updateSettings } from '@/lib/storage/settings-store';
-import type { Settings } from '@/lib/storage/types';
+import { getSettings, normalizeSettings, updateSettings } from '@/lib/storage/settings-store';
+import { DEFAULT_SETTINGS, type Settings } from '@/lib/storage/types';
 
 // Frozen snapshot of the domain whitelist FormPilot used to ship before the
 // resume-field probe replaced it. Deliberately NOT imported from production
@@ -92,5 +92,31 @@ describe('settings migration', () => {
     const stored = await raw();
     expect('allowedDomains' in stored).toBe(false);
     expect((stored.siteOverrides as Record<string, string>)['fresh-domain.cn']).toBe('always');
+  });
+
+  it('normalizes corrupted settings fields via getSettings and normalizeSettings', async () => {
+    const corrupted = {
+      toolbarPosition: null,
+      siteOverrides: ['a.com'],
+      triggerMode: 'bogus',
+      skipSensitive: 'yes',
+    };
+    await chrome.storage.local.set({ [KEY]: corrupted });
+
+    expect(normalizeSettings(corrupted)).toEqual(DEFAULT_SETTINGS);
+    expect(await getSettings()).toEqual(DEFAULT_SETTINGS);
+
+    const mixed = {
+      toolbarPosition: { x: 42, y: Number.NaN },
+      siteOverrides: { 'ok.com': 'always', 'bad.com': 'maybe', 'never.com': 'never' },
+      triggerMode: 'manual',
+      skipSensitive: false,
+    };
+    expect(normalizeSettings(mixed)).toEqual({
+      toolbarPosition: DEFAULT_SETTINGS.toolbarPosition,
+      siteOverrides: { 'ok.com': 'always', 'never.com': 'never' },
+      triggerMode: 'manual',
+      skipSensitive: false,
+    });
   });
 });

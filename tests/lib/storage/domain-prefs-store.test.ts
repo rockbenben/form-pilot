@@ -6,7 +6,7 @@ import {
   clearDomainPrefsForSignature,
   clearPrefsPointingToCandidate,
   normalizeDomain,
-} from '@/lib/storage/domain-prefs-store';
+} from '@/lib/storage/candidate-store';
 
 describe('domain-prefs-store', () => {
   beforeEach(async () => {
@@ -61,5 +61,14 @@ describe('domain-prefs-store', () => {
     expect(normalizeDomain('www.example.com')).toBe('example.com');
     expect(normalizeDomain('example.com')).toBe('example.com');
     expect(normalizeDomain('sub.example.com')).toBe('sub.example.com');
+  });
+
+  it('tolerates non-object stored values in listFieldDomainPrefs and setDomainPref', async () => {
+    for (const bad of ['corrupted', null, ['bad']]) {
+      await chrome.storage.local.set({ 'formpilot:fieldDomainPrefs': bad });
+      expect(await listFieldDomainPrefs()).toEqual({});
+      await setDomainPref('email', 'workday.com', 'cand-1');
+      expect((await listFieldDomainPrefs())['email']['workday.com']).toBe('cand-1');
+    }
   });
 });

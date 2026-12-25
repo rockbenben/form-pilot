@@ -16,5 +16,5 @@
   // `include` deliberately not overridden: the inherited one is `../**/*`
   // relative to .wxt, i.e. the whole project, and it is what pulls in
   // .wxt/wxt.d.ts and the auto-import declarations it references.
-  "exclude": ["node_modules", ".output", ".preview"]
+  "exclude": ["node_modules", ".output", ".preview", "playground", "design-preview"]
 }

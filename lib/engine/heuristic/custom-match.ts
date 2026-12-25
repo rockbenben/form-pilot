@@ -1,12 +1,7 @@
 import type { CustomField } from '@/lib/storage/types';
 import { isSensitiveLabel } from '@/lib/capture/sensitive';
-import { extractSignals } from './signals';
+import { extractSignals, type ElementSignals } from './signals';
 
-/**
- * Compare a custom-field key with everything a form gives us for a field.
- * Labels in the wild arrive with a trailing colon, a required asterisk, or
- * stray whitespace; the user's key should not have to reproduce those.
- */
 export function normalizeCustomKey(value: string): string {
   return value
     .replace(/^[\s*＊]+/u, '')
@@ -16,21 +11,14 @@ export function normalizeCustomKey(value: string): string {
     .toLowerCase();
 }
 
-/**
- * Find the user-defined answer for an unrecognized field.
- *
- * This is deliberately only called for fields the adapter/heuristic couldn't
- * identify: a custom key must not override a standard resume mapping. A
- * sensitive label is skipped while the user has the default "skip sensitive
- * fields" setting on, even if they typed that key themselves.
- */
 export function matchCustomField(
   el: Element,
   custom: CustomField[],
   skipSensitive: boolean,
+  precomputedSignals?: ElementSignals,
 ): CustomField | null {
   if (custom.length === 0) return null;
-  const signals = extractSignals(el);
+  const signals = precomputedSignals ?? extractSignals(el);
   const texts = [
     signals.labelText,
     signals.ariaLabel,
@@ -44,6 +32,7 @@ export function matchCustomField(
   if (skipSensitive && texts.some((text) => isSensitiveLabel(text))) return null;
 
   for (const field of custom) {
+    if (typeof field?.key !== 'string' || typeof field?.value !== 'string') continue;
     if (!field.key.trim() || !field.value.trim()) continue;
     if (texts.includes(normalizeCustomKey(field.key))) return field;
   }

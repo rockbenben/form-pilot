@@ -1,8 +1,7 @@
-import type { FormEntriesMap } from '@/lib/storage/form-store';
+import type { FormEntriesMap, FieldDomainPrefs } from '@/lib/storage/candidate-store';
 import type { ScannedItem } from '@/lib/engine/scanner';
 import type { InputType } from '@/lib/engine/adapters/types';
-import type { FieldDomainPrefs } from '@/lib/storage/domain-prefs-store';
-import { resolveCandidate } from '@/lib/storage/form-store';
+import { resolveCandidate } from '@/lib/storage/candidate-store';
 import { computeSignatureFor } from './signature';
 import { detectElementKind } from './element-value';
 import { fillElement } from '@/lib/engine/heuristic/fillers';
@@ -17,15 +16,8 @@ export interface FormPhaseResult {
   hits: FormPhaseFill[];
 }
 
-/**
- * Phase 4 — cross-URL form entries.
- *
- * For each unrecognized scanned item, resolves a candidate via
- * `resolveCandidate(entry, currentDomain, domainPrefs[sig])` and fills it.
- * Emits (signature, candidateId) pairs so the caller can bump hitCount.
- */
 export async function runFormPhase(
-  doc: Document,
+  _doc: Document,
   items: ScannedItem[],
   entries: FormEntriesMap,
   domainPrefs: FieldDomainPrefs,
@@ -47,7 +39,7 @@ export async function runFormPhase(
       if (name && radioGroupsDone.has(name)) continue;
     }
 
-    const sig = computeSignatureFor(it.element);
+    const sig = it.signature ?? (it.signature = computeSignatureFor(it.element));
     const entry = entries[sig];
     if (!entry) continue;
 
@@ -61,8 +53,7 @@ export async function runFormPhase(
 
     const inputType: InputType = kind ?? entry.kind;
     try {
-      const ok = await fillElement(it.element, fillValue, inputType);
-      if (ok) {
+      if (await fillElement(it.element, fillValue, inputType)) {
         it.status = 'recognized';
         it.source = 'form';
         it.resumePath = '(form)';

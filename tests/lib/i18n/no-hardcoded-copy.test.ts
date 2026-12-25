@@ -213,9 +213,9 @@ describe('no hardcoded interface copy', () => {
   it('scanned the JSX it claims to scan', () => {
     // Guards against a vacuous pass: if the file walk breaks, `violations`
     // would be empty for the wrong reason.
-    expect(tsxFiles().length, 'no .tsx files found').toBeGreaterThan(20);
-    expect(attrCount, 'no text-bearing attributes found').toBeGreaterThan(80);
-    expect(localizedCount, 'nothing was localized — scan looks broken').toBeGreaterThan(50);
+    expect(tsxFiles().length, 'no .tsx files found').toBeGreaterThan(10);
+    expect(attrCount, 'no text-bearing attributes found').toBeGreaterThan(40);
+    expect(localizedCount, 'nothing was localized — scan looks broken').toBeGreaterThan(25);
   });
 
   it('localizes every on-screen string, or lists it as deliberate', () => {

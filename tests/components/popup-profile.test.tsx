@@ -45,7 +45,7 @@ function selectProfile(id: string) {
   selector.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-it('blocks profile-dependent shortcuts until the selected profile has been persisted', async () => {
+it('blocks profile-dependent actions until the selected profile has been persisted', async () => {
   const set = chrome.storage.local.set.bind(chrome.storage.local);
   let finishSwitch!: () => void;
   const switching = new Promise<void>((resolve) => { finishSwitch = resolve; });
@@ -57,25 +57,34 @@ it('blocks profile-dependent shortcuts until the selected profile has been persi
   act(() => selectProfile(secondId));
   expect(host.querySelector('select')!.disabled).toBe(true);
   expect(button('popup.fill').disabled).toBe(true);
-  expect(button('capture.menu.writeback').disabled).toBe(true);
-  expect(button('capture.menu.draft').disabled).toBe(false);
+  expect(button('capsule.remember').disabled).toBe(true);
 
   await act(async () => finishSwitch());
   expect(host.querySelector('select')!.value).toBe(secondId);
   expect(button('popup.fill').disabled).toBe(false);
-  await act(async () => button('capture.menu.writeback').click());
+
+  sendMessage.mockResolvedValueOnce({ ok: true, msg: 'Remembered 2', canSyncProfile: true });
+  await act(async () => button('capsule.remember').click());
+  expect(sendMessage).toHaveBeenLastCalledWith(1, { type: 'TRIGGER_SAVE', save: 'smart' });
+
+  sendMessage.mockResolvedValueOnce({ ok: true, msg: 'Synced' });
+  await act(async () => button('capsule.syncProfile').click());
   expect(sendMessage).toHaveBeenLastCalledWith(1, {
     type: 'TRIGGER_SAVE', save: 'writeback', resumeId: secondId,
   });
 });
 
-it('holds the profile selection during writeback and fill, then clears the old fill result', async () => {
+it('holds the profile selection during sync and fill, then clears the old fill result', async () => {
   let finishAction!: (result: unknown) => void;
   const waitForAction = () => new Promise((resolve) => { finishAction = resolve; });
+
+  sendMessage.mockResolvedValueOnce({ ok: true, msg: 'Remembered 1', canSyncProfile: true });
+  await act(async () => button('capsule.remember').click());
+
   sendMessage.mockImplementationOnce(waitForAction).mockImplementationOnce(waitForAction);
 
   const selector = host.querySelector('select')!;
-  await act(async () => button('capture.menu.writeback').click());
+  await act(async () => button('capsule.syncProfile').click());
   expect(sendMessage).toHaveBeenLastCalledWith(1, {
     type: 'TRIGGER_SAVE', save: 'writeback', resumeId: firstId,
   });
@@ -86,9 +95,10 @@ it('holds the profile selection during writeback and fill, then clears the old f
 
   await act(async () => button('popup.fill').click());
   expect(selector.disabled).toBe(true);
-  expect(button('capture.menu.writeback').disabled).toBe(true);
+  expect(button('capsule.remember').disabled).toBe(true);
   await act(async () => finishAction({ ok: true, data: { filled: 1, uncertain: 0, empty: 0, unrecognized: 0 } }));
-  expect(host.textContent).toContain(t('popup.result.title'));
+  expect(host.textContent).toContain(t('capsule.filledCount', { n: 1 }));
+
   await act(async () => selectProfile(secondId));
-  expect(host.textContent).not.toContain(t('popup.result.title'));
+  expect(host.textContent).not.toContain(t('capsule.filledCount', { n: 1 }));
 });

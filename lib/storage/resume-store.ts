@@ -1,14 +1,20 @@
+import type { FieldCandidate } from '@/lib/capture/candidate';
 import { type Resume, type ResumePatch, createEmptyResume } from './types';
 import { mergeResumePatch } from './merge-resume-patch';
+import { isResumeBackup } from './resume-schema';
+import { clearProfileDomainPrefsForResume } from './candidate-store';
+import {
+  asFiniteNumber,
+  asRecord,
+  asString,
+  asStringArray,
+  isRecord,
+  normalizeCandidate,
+} from './coerce';
 
 const KEY_RESUMES = 'formpilot:resumes';
 export const KEY_ACTIVE_RESUME_ID = 'formpilot:activeResumeId';
 
-/**
- * Sentinel for a JSON file that is not a resume backup at all (invalid JSON, a
- * random object such as package.json, or a known section with the wrong shape).
- * The dialog owns the user-facing sentence so it can be translated.
- */
 export const INVALID_BACKUP_ERROR = 'formpilot:invalid-backup';
 
 export class ResumeNotFoundError extends Error {
@@ -17,174 +23,169 @@ export class ResumeNotFoundError extends Error {
   }
 }
 
-const BASIC_STRING_KEYS = [
-  'name', 'nameEn', 'gender', 'birthday', 'nationality', 'ethnicity',
-  'politicalStatus', 'location', 'workStartDate', 'currentSalary', 'jobStatus',
-  'summary', 'avatar',
-] as const;
-
-const EDUCATION_STRING_KEYS = [
-  'school', 'schoolEn', 'degree', 'major', 'majorEn', 'gpa', 'gpaScale',
-  'startDate', 'endDate',
-] as const;
-
-const WORK_STRING_KEYS = [
-  'company', 'companyEn', 'title', 'titleEn', 'department',
-  'startDate', 'endDate', 'description', 'location',
-] as const;
-
-const PROJECT_STRING_KEYS = [
-  'name', 'role', 'startDate', 'endDate', 'description', 'link',
-] as const;
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-function isString(v: unknown): v is string {
-  return typeof v === 'string';
-}
-
-function isStringOrNull(v: unknown): boolean {
-  return v === null || isString(v);
-}
-
-function isStringArray(v: unknown): v is string[] {
-  return Array.isArray(v) && v.every(isString);
-}
-
-function isCandidate(v: unknown): boolean {
-  if (!isPlainObject(v) || !isString(v.value)) return false;
-  if ('id' in v && !isString(v.id)) return false;
-  if ('label' in v && !isString(v.label)) return false;
-  if ('hitCount' in v && typeof v.hitCount !== 'number') return false;
-  if ('createdAt' in v && typeof v.createdAt !== 'number') return false;
-  if ('updatedAt' in v && typeof v.updatedAt !== 'number') return false;
-  if ('lastUrl' in v && !isString(v.lastUrl)) return false;
-  return true;
-}
-
-function isCandidateListOrString(v: unknown): boolean {
-  return isString(v) || (Array.isArray(v) && v.every(isCandidate));
-}
-
-function hasOnlyStrings(v: Record<string, unknown>, keys: readonly string[]): boolean {
-  return keys.every((key) => !(key in v) || isString(v[key]));
-}
-
-function isStringMap(v: unknown): boolean {
-  return isPlainObject(v) && Object.values(v).every(isString);
-}
-
-function isBasic(v: unknown): boolean {
-  if (!isPlainObject(v)) return false;
-  if (!hasOnlyStrings(v, BASIC_STRING_KEYS)) return false;
-  if ('age' in v && typeof v.age !== 'number') return false;
-  if ('phone' in v && !isCandidateListOrString(v.phone)) return false;
-  if ('email' in v && !isCandidateListOrString(v.email)) return false;
-  if ('phonePinnedId' in v && !isStringOrNull(v.phonePinnedId)) return false;
-  if ('emailPinnedId' in v && !isStringOrNull(v.emailPinnedId)) return false;
-  if ('socialLinks' in v && !isStringMap(v.socialLinks)) return false;
-  return true;
-}
-
-function isEducationEntry(v: unknown): boolean {
-  return isPlainObject(v)
-    && hasOnlyStrings(v, EDUCATION_STRING_KEYS)
-    && (!('honors' in v) || isStringArray(v.honors));
-}
-
-function isWorkEntry(v: unknown): boolean {
-  return isPlainObject(v) && hasOnlyStrings(v, WORK_STRING_KEYS);
-}
-
-function isProjectEntry(v: unknown): boolean {
-  return isPlainObject(v)
-    && hasOnlyStrings(v, PROJECT_STRING_KEYS)
-    && (!('techStack' in v) || isStringArray(v.techStack));
-}
-
-function isSectionArray(v: unknown, check: (entry: unknown) => boolean): boolean {
-  return Array.isArray(v) && v.every(check);
-}
-
-function isSkills(v: unknown): boolean {
-  if (!isPlainObject(v)) return false;
-  for (const key of ['languages', 'tools', 'certificates', 'frameworks'] as const) {
-    if (key in v && !isStringArray(v[key])) return false;
-  }
-  return true;
-}
-
-function isJobPreference(v: unknown): boolean {
-  if (!isPlainObject(v)) return false;
-  for (const key of ['positions', 'industries'] as const) {
-    if (key in v && !isStringArray(v[key])) return false;
-  }
-  for (const key of ['salaryRange', 'jobType', 'availableDate'] as const) {
-    if (key in v && !isString(v[key])) return false;
-  }
-  return true;
-}
-
-function isCustomFields(v: unknown): boolean {
-  return Array.isArray(v)
-    && v.every((entry) => isPlainObject(entry) && isString(entry.key) && isString(entry.value));
-}
-
-/**
- * The file must look like a resume record, not just any JSON object.
- *
- * `basic` is required: every real backup, including the legacy basic-only
- * shape, has it. A metadata-only or single-section object is not something the
- * extension ever exports, and importing it used to create an empty profile
- * that stole the active selection. Nested fields are checked too: a malformed
- * `custom: [null]` or `basic.phone: {}` used to reach countFields/storage and
- * throw outside the section error boundary.
- */
-function isResumeBackup(v: unknown): v is Record<string, unknown> {
-  if (!isPlainObject(v) || !isBasic(v.basic)) return false;
-  if ('meta' in v) {
-    if (!isPlainObject(v.meta)) return false;
-    if ('name' in v.meta && !isString(v.meta.name)) return false;
-  }
-  if ('education' in v && !isSectionArray(v.education, isEducationEntry)) return false;
-  if ('work' in v && !isSectionArray(v.work, isWorkEntry)) return false;
-  if ('projects' in v && !isSectionArray(v.projects, isProjectEntry)) return false;
-  if ('skills' in v && !isSkills(v.skills)) return false;
-  if ('jobPreference' in v && !isJobPreference(v.jobPreference)) return false;
-  if ('custom' in v && !isCustomFields(v.custom)) return false;
-  return true;
-}
-
 // ─── Internal helpers ─────────────────────────────────────────────────────────
 
 function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+function normalizeSocialLinks(v: unknown): Record<string, string> {
+  const rec = asRecord(v);
+  const out: Record<string, string> = {};
+  for (const [k, val] of Object.entries(rec)) {
+    if (typeof val === 'string') out[k] = val;
+  }
+  return out;
+}
+
+function normalizeCandidates(v: unknown, legacyPrefix: string, fallbackTime: number): FieldCandidate[] {
+  if (typeof v === 'string') {
+    return v
+      ? [{
+          id: legacyPrefix,
+          value: v,
+          label: '',
+          hitCount: 0,
+          createdAt: fallbackTime,
+          updatedAt: fallbackTime,
+          lastUrl: '',
+        }]
+      : [];
+  }
+  if (!Array.isArray(v)) return [];
+  const out: FieldCandidate[] = [];
+  for (let i = 0; i < v.length; i++) {
+    const cand = normalizeCandidate(v[i], `${legacyPrefix}-${i}`, fallbackTime);
+    if (cand) out.push(cand);
+  }
+  return out;
+}
+
+function mapObjects<T>(arr: unknown, fn: (o: Record<string, unknown>) => T): T[] {
+  if (!Array.isArray(arr)) return [];
+  const out: T[] = [];
+  for (const item of arr) {
+    if (isRecord(item)) {
+      out.push(fn(item));
+    }
+  }
+  return out;
+}
+
 async function readAll(): Promise<Resume[]> {
   const result = await chrome.storage.local.get(KEY_RESUMES);
-  return ((result[KEY_RESUMES] as Resume[] | undefined) ?? []).map(normalize);
+  const raw = result[KEY_RESUMES];
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(isRecord)
+    .map(normalize)
+    .filter((r) => r.meta.id.length > 0);
 }
 
 /**
- * Fold values from dropped fields into the ones that replaced them.
+ * Upgrade stored records from older schemas and fill missing fields on read.
  *
- * `skills.frameworks` was removed because no job board has a field for it —
- * it could only ever sit in the profile inflating the completeness
- * denominator. Its values are real skills the user typed, so they move to
- * `skills.tools`, which boards do ask for (技能标签 / 技能关键词).
- *
- * Read-time only, no write-back: the merge is idempotent and costs a array
- * concat, and persisting on read would make every getter a writer.
+ * Resumes written by earlier builds can lack fields added later (for example
+ * `basic.workStartDate`, `basic.currentSalary`, `basic.jobStatus`,
+ * `basic.summary`), store `basic.phone` / `basic.email` as plain strings, carry
+ * the dropped `skills.frameworks` bucket, or hold partial array entries written
+ * by form write-back. Normalizing here keeps every reader safe without turning
+ * reads into storage writes.
  */
-function normalize(r: Resume): Resume {
-  const legacy = (r.skills as { frameworks?: unknown }).frameworks;
-  if (!Array.isArray(legacy) || legacy.length === 0) return r;
-  const tools = r.skills.tools ?? [];
-  const merged = [...tools, ...legacy.filter((v) => typeof v === 'string' && !tools.includes(v))];
-  return { ...r, skills: { ...r.skills, frameworks: undefined, tools: merged } as Resume['skills'] };
+function normalize(raw: unknown): Resume {
+  const r = asRecord(raw);
+  const rawMeta = asRecord(r.meta);
+  const id = asString(rawMeta.id);
+  const createdAt = asFiniteNumber(rawMeta.createdAt, 0);
+  const updatedAt = asFiniteNumber(rawMeta.updatedAt, createdAt);
+
+  const rawBasic = asRecord(r.basic);
+  const rawSkills = asRecord(r.skills);
+  const tools = asStringArray(rawSkills.tools);
+  const legacyFrameworks = asStringArray(rawSkills.frameworks);
+  const mergedTools = legacyFrameworks.length > 0
+    ? [...tools, ...legacyFrameworks.filter((v) => !tools.includes(v))]
+    : tools;
+
+  const rawJobPref = asRecord(r.jobPreference);
+
+  return {
+    meta: {
+      id,
+      name: asString(rawMeta.name),
+      createdAt,
+      updatedAt,
+    },
+    basic: {
+      name: asString(rawBasic.name),
+      nameEn: asString(rawBasic.nameEn),
+      phone: normalizeCandidates(rawBasic.phone, `legacy:${id}:phone`, createdAt),
+      phonePinnedId: typeof rawBasic.phonePinnedId === 'string' ? rawBasic.phonePinnedId : null,
+      email: normalizeCandidates(rawBasic.email, `legacy:${id}:email`, createdAt),
+      emailPinnedId: typeof rawBasic.emailPinnedId === 'string' ? rawBasic.emailPinnedId : null,
+      gender: asString(rawBasic.gender),
+      birthday: asString(rawBasic.birthday),
+      age: asFiniteNumber(rawBasic.age, 0),
+      nationality: asString(rawBasic.nationality),
+      ethnicity: asString(rawBasic.ethnicity),
+      politicalStatus: asString(rawBasic.politicalStatus),
+      location: asString(rawBasic.location),
+      workStartDate: asString(rawBasic.workStartDate),
+      currentSalary: asString(rawBasic.currentSalary),
+      jobStatus: asString(rawBasic.jobStatus),
+      summary: asString(rawBasic.summary),
+      avatar: asString(rawBasic.avatar),
+      socialLinks: normalizeSocialLinks(rawBasic.socialLinks),
+    },
+    education: mapObjects(r.education, (e) => ({
+      school: asString(e.school),
+      schoolEn: asString(e.schoolEn),
+      degree: asString(e.degree),
+      major: asString(e.major),
+      majorEn: asString(e.majorEn),
+      gpa: asString(e.gpa),
+      gpaScale: asString(e.gpaScale),
+      startDate: asString(e.startDate),
+      endDate: asString(e.endDate),
+      honors: asStringArray(e.honors),
+    })),
+    work: mapObjects(r.work, (w) => ({
+      company: asString(w.company),
+      companyEn: asString(w.companyEn),
+      title: asString(w.title),
+      titleEn: asString(w.titleEn),
+      department: asString(w.department),
+      startDate: asString(w.startDate),
+      endDate: asString(w.endDate),
+      description: asString(w.description),
+      location: asString(w.location),
+    })),
+    projects: mapObjects(r.projects, (p) => ({
+      name: asString(p.name),
+      role: asString(p.role),
+      startDate: asString(p.startDate),
+      endDate: asString(p.endDate),
+      description: asString(p.description),
+      techStack: asStringArray(p.techStack),
+      link: asString(p.link),
+    })),
+    skills: {
+      languages: asStringArray(rawSkills.languages),
+      tools: mergedTools,
+      certificates: asStringArray(rawSkills.certificates),
+    },
+    jobPreference: {
+      positions: asStringArray(rawJobPref.positions),
+      industries: asStringArray(rawJobPref.industries),
+      salaryRange: asString(rawJobPref.salaryRange),
+      jobType: asString(rawJobPref.jobType),
+      availableDate: asString(rawJobPref.availableDate),
+    },
+    custom: mapObjects(r.custom, (c) => ({
+      key: asString(c.key),
+      value: asString(c.value),
+    })),
+  };
 }
 
 async function writeAll(resumes: Resume[]): Promise<void> {
@@ -247,8 +248,6 @@ export async function deleteResume(id: string): Promise<void> {
   const all = await readAll();
   const remaining = all.filter((r) => r.meta.id !== id);
   await writeAll(remaining);
-
-  const { clearProfileDomainPrefsForResume } = await import('./profile-domain-prefs-store');
   await clearProfileDomainPrefsForResume(id);
 
   if ((await getActiveResumeId()) !== id) return;
@@ -305,7 +304,8 @@ export async function renameResume(id: string, newName: string): Promise<Resume>
 
 export async function getActiveResumeId(): Promise<string | null> {
   const result = await chrome.storage.local.get(KEY_ACTIVE_RESUME_ID);
-  return (result[KEY_ACTIVE_RESUME_ID] as string | undefined) ?? null;
+  const raw = result[KEY_ACTIVE_RESUME_ID];
+  return typeof raw === 'string' && raw.length > 0 ? raw : null;
 }
 
 export async function setActiveResumeId(id: string): Promise<void> {
@@ -407,9 +407,10 @@ export async function importResume(json: string): Promise<Resume> {
     }
   }
 
-  // Merge with empty resume to fill missing fields
+  // Merge with empty resume and normalize so partial exports or legacy buckets
+  // (e.g. skills.frameworks, sparse education/project entries) land clean.
   const base = createEmptyResume(generateId(), parsed.meta?.name ?? 'Imported');
-  const resume: Resume = {
+  const resume = normalize({
     ...base,
     basic: { ...base.basic, ...(parsed.basic ?? {}) },
     education: Array.isArray(parsed.education) ? parsed.education : [],
@@ -419,7 +420,7 @@ export async function importResume(json: string): Promise<Resume> {
     jobPreference: { ...base.jobPreference, ...(parsed.jobPreference ?? {}) },
     custom: Array.isArray(parsed.custom) ? parsed.custom : [],
     meta: { ...base.meta, name: parsed.meta?.name ?? 'Imported' },
-  };
+  });
   const resumes = await readAll();
   resumes.push(resume);
   await writeAll(resumes);

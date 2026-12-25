@@ -8,7 +8,7 @@ import {
   clearProfileDomainPrefsForResume,
   clearPrefsPointingToProfileCandidate,
   type ProfileCandidatePath,
-} from '@/lib/storage/profile-domain-prefs-store';
+} from '@/lib/storage/candidate-store';
 
 const PATH: ProfileCandidatePath = 'basic.phone';
 
@@ -72,5 +72,14 @@ describe('profile-domain-prefs-store', () => {
     await clearPrefsPointingToProfileCandidate('r1', PATH, 'stale');
     const prefs = await listForResume('r1');
     expect(prefs[PATH]).toEqual({ 'lagou.com': 'keep' });
+  });
+
+  it('tolerates non-object stored values in listForResume and setProfileDomainPref', async () => {
+    for (const bad of ['corrupted', null, ['bad']]) {
+      await chrome.storage.local.set({ 'formpilot:profileDomainPrefs': bad });
+      expect(await listForResume('r1')).toEqual({});
+      await setProfileDomainPref('r1', PATH, 'workday.com', 'c1');
+      expect((await listForResume('r1'))[PATH]['workday.com']).toBe('c1');
+    }
   });
 });

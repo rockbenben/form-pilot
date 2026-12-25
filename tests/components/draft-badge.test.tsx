@@ -1,39 +1,28 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import React from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { act } from 'react';
-import DraftBadge from '@/components/capture/DraftBadge';
-import type { DraftSnapshot } from '@/lib/capture/types';
-
-(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+import { createToolbarView, type MountedToolbar } from '@/components/toolbar/mount';
 
 const t = (key: string, vars?: Record<string, string | number>) => {
   const table: Record<string, string> = {
-    'capture.badge.detected': `发现 ${vars?.n} 个字段的草稿`,
+    'capsule.restoreDraft': `恢复草稿 · ${vars?.n ?? 0} 项`,
+    'capsule.more': '更多操作',
+    'capsule.restoreOnly': '仅恢复草稿',
+    'capsule.refill': '按简历重填',
+    'capsule.deleteDraft': '删除草稿',
+    'capsule.dismissed': '已收起',
+    'capsule.filledCount': `已填 ${vars?.n ?? 0} 项`,
+    'capsule.needsAttention': `${vars?.n ?? 0} 项待处理`,
     'capture.badge.restored': `已恢复 ${vars?.filled}/${vars?.total} 个字段`,
-    'capture.badge.restored.none': `这一页的字段和草稿对不上，草稿还在`,
-    'capture.badge.restore': '恢复',
-    'capture.badge.restoreAndFill': '恢复并继续填充',
-    'capture.badge.ignore': '忽略',
-    'capture.badge.delete': '删除',
-    'resume.delete.confirm': '确定删除这份草稿？',
-    'dialog.cancel': '取消',
+    'capture.badge.restored.none': '这一页的字段和草稿对不上，草稿还在',
+    'toolbar.fill': '一键填写',
     'toolbar.close': '关闭',
+    'toolbar.close.thisSite': '本站不再显示',
+    'dialog.undo': '撤销',
   };
   return table[key] ?? key;
 };
 
-const snapshot = {
-  url: 'https://example.com/apply',
-  savedAt: Date.now(),
-  fields: Array.from({ length: 9 }, (_, i) => ({
-    id: `f${i}`, signature: `s${i}`, kind: 'text' as const, selector: 'input',
-    label: `字段${i}`, value: `值${i}`, index: 0,
-  })),
-} as DraftSnapshot;
-
 let host: HTMLDivElement;
-let root: Root;
+let view: MountedToolbar | null = null;
 
 const text = () => host.textContent || '';
 const buttonNamed = (name: string) =>
@@ -42,59 +31,88 @@ const buttonNamed = (name: string) =>
 beforeEach(() => {
   host = document.createElement('div');
   document.body.append(host);
-  root = createRoot(host);
 });
 afterEach(() => {
-  act(() => root.unmount());
+  view?.unmount();
+  view = null;
   host.remove();
 });
 
-/**
- * Restoring a draft used to be reachable from exactly one card, and that card
- * closed itself 2.5 seconds after the click that produced the receipt.
- */
-describe('the draft card after it has done its job', () => {
-  it('stays on screen after the receipt instead of timing out', async () => {
-    const onIgnore = vi.fn();
-    act(() => root.render(
-      <DraftBadge snapshot={snapshot} t={t} onIgnore={onIgnore} onDelete={vi.fn()}
-        onRestore={async () => ({ filled: 8, total: 9 })}
-        onRestoreAndFill={async () => ({ filled: 8, total: 9 })} />,
-    ));
+const baseProps = {
+  initialPosition: { x: 16, y: 80 },
+  initialDraftCount: 9,
+  onPositionSave: vi.fn(),
+  onFill: vi.fn().mockResolvedValue({ items: [], filled: 0, uncertain: 0, empty: 0, unrecognized: 0 }),
+  onRestoreDraftOnly: vi.fn().mockResolvedValue({ filled: 8, total: 9 }),
+  onDeleteDraft: vi.fn().mockResolvedValue(undefined),
+  onRemember: vi.fn().mockResolvedValue({ ok: true, msg: 'Saved' }),
+  onSyncProfile: vi.fn().mockResolvedValue({ ok: true, msg: 'Synced' }),
+  onHidePage: vi.fn(),
+  onNeverSite: vi.fn(),
+  t,
+};
 
-    await act(async () => { buttonNamed('恢复')?.click(); });
-    expect(text()).toContain('已恢复 8/9');
+describe('unified capsule draft restore and receipt', () => {
+  it('stays on screen after the draft restore receipt instead of timing out', async () => {
+    vi.useFakeTimers();
+    try {
+      view = createToolbarView(host, {
+        ...baseProps,
+        onRestoreDraft: async () => ({ filled: 8, total: 9 }),
+      });
 
-    // A real wait, past the 2500ms this card used to close itself on. Fake
-    // timers cannot stand in: a timer created before they were installed is a
-    // real timer, and advancing them proves nothing — which is exactly how the
-    // old auto-dismiss passed a test written this way.
-    await act(async () => { await new Promise((r) => setTimeout(r, 2800)); });
+      buttonNamed('恢复草稿 · 9 项')?.click();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(text()).toContain('已恢复 8/9');
 
-    expect(host.querySelector('.fp-bubble'), 'receipt vanished on a timer').toBeTruthy();
-    expect(onIgnore, 'the card dismissed itself on the user’s behalf').not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(host.querySelector('.fp-toast'), 'receipt vanished on a timer').toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says nothing came back when nothing came back', async () => {
-    act(() => root.render(
-      <DraftBadge snapshot={snapshot} t={t} onIgnore={vi.fn()} onDelete={vi.fn()}
-        onRestore={async () => ({ filled: 0, total: 9 })}
-        onRestoreAndFill={async () => ({ filled: 0, total: 9 })} />,
-    ));
-    await act(async () => { buttonNamed('恢复')?.click(); });
+    view = createToolbarView(host, {
+      ...baseProps,
+      onRestoreDraft: async () => ({ filled: 0, total: 9 }),
+    });
+
+    buttonNamed('恢复草稿 · 9 项')?.click();
+    await Promise.resolve();
+    await Promise.resolve();
     expect(text()).toContain('对不上');
     expect(text()).not.toContain('已恢复 0/9');
   });
 
-  it('still closes when the user says so', async () => {
-    const onIgnore = vi.fn();
-    act(() => root.render(
-      <DraftBadge snapshot={snapshot} t={t} onIgnore={onIgnore} onDelete={vi.fn()}
-        onRestore={async () => ({ filled: 8, total: 9 })}
-        onRestoreAndFill={async () => ({ filled: 8, total: 9 })} />,
-    ));
-    await act(async () => { buttonNamed('忽略')?.click(); });
-    expect(onIgnore).toHaveBeenCalled();
+  it('hides in one click and offers undo plus never-on-site', () => {
+    const onNeverSite = vi.fn();
+    view = createToolbarView(host, {
+      ...baseProps,
+      onRestoreDraft: async () => ({ filled: 8, total: 9 }),
+      onNeverSite,
+    });
+
+    const closeBtn = host.querySelector<HTMLButtonElement>('button[aria-label="关闭"]')!;
+    closeBtn.click();
+    expect(text()).toContain('已收起');
+    expect(buttonNamed('撤销')).toBeTruthy();
+    buttonNamed('本站不再显示')?.click();
+    expect(onNeverSite).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not auto-pop ResultBubble on a clean fill with zero attention items', async () => {
+    view = createToolbarView(host, {
+      ...baseProps,
+      initialDraftCount: null,
+      onRestoreDraft: async () => ({ filled: 0, total: 0 }),
+      onFill: async () => ({ items: [], filled: 12, uncertain: 0, empty: 0, unrecognized: 2 }),
+    });
+
+    buttonNamed('一键填写')?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(text()).toContain('已填 12 项');
     expect(host.querySelector('.fp-bubble')).toBeNull();
   });
 });

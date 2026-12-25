@@ -1,11 +1,37 @@
 // lib/storage/page-memory-store.ts
 import type { CapturedField, PageMemoryEntry } from '@/lib/capture/types';
+import { asCapturedFieldKind, asFiniteNumber, asString, isRecord } from './coerce';
 
 const KEY = 'formpilot:pageMemory';
 
+function normalizeEntry(raw: unknown): PageMemoryEntry | null {
+  if (!isRecord(raw)) return null;
+  const signature = asString(raw.signature);
+  if (!signature) return null;
+  return {
+    signature,
+    index: asFiniteNumber(raw.index, 0),
+    kind: asCapturedFieldKind(raw.kind),
+    value: asString(raw.value),
+    updatedAt: asFiniteNumber(raw.updatedAt, 0),
+  };
+}
+
 async function readAll(): Promise<Record<string, PageMemoryEntry[]>> {
   const res = await chrome.storage.local.get(KEY);
-  return (res[KEY] as Record<string, PageMemoryEntry[]> | undefined) ?? {};
+  const raw = res[KEY];
+  if (!isRecord(raw)) return {};
+  const out: Record<string, PageMemoryEntry[]> = {};
+  for (const [url, list] of Object.entries(raw)) {
+    if (!Array.isArray(list)) continue;
+    const entries: PageMemoryEntry[] = [];
+    for (const item of list) {
+      const normalized = normalizeEntry(item);
+      if (normalized) entries.push(normalized);
+    }
+    if (entries.length > 0) out[url] = entries;
+  }
+  return out;
 }
 
 async function writeAll(all: Record<string, PageMemoryEntry[]>): Promise<void> {

@@ -64,12 +64,6 @@ export default function ArraySection<T>({
 
   return (
     <div className="space-y-3">
-      {items.length === 0 && !undo && (
-        <div className="fp-card p-6 text-center text-sm text-ink2">
-          {t('array.empty')}
-        </div>
-      )}
-
       {items.map((item, index) => {
         const isOpen = expanded === index;
         const subtitle = getSubtitle?.(item);

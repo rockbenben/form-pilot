@@ -87,4 +87,29 @@ describe('page-memory-store', () => {
     const all = await listPageMemory();
     expect(Object.keys(all).sort()).toEqual(['https://a.com/', 'https://b.com/']);
   });
+
+  it('tolerates corrupted storage shapes in listPageMemory, getPageMemory, and savePageMemory', async () => {
+    await chrome.storage.local.set({ 'formpilot:pageMemory': 'corrupted-string' });
+    expect(await listPageMemory()).toEqual({});
+    expect(await getPageMemory('https://a.com/')).toEqual([]);
+    await savePageMemory('https://a.com/', [mkField('s', 0, 'v')]);
+    expect(await getPageMemory('https://a.com/')).toHaveLength(1);
+
+    await chrome.storage.local.set({
+      'formpilot:pageMemory': {
+        'https://non-array.com/': { bad: true },
+        'https://partial.com/': [
+          null,
+          { signature: '' },
+          { signature: 'q1' },
+        ],
+      },
+    });
+    const all = await listPageMemory();
+    expect(Object.keys(all)).toEqual(['https://partial.com/']);
+    expect(all['https://partial.com/']).toEqual([
+      { signature: 'q1', index: 0, kind: 'text', value: '', updatedAt: 0 },
+    ]);
+    expect(await getPageMemory('https://non-array.com/')).toEqual([]);
+  });
 });

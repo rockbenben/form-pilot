@@ -93,28 +93,28 @@ export const INJECT_CSS = `
 .fp-scope .fp-toolbar {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   background: var(--fp-surface);
   border-radius: 999px;
   box-shadow: var(--fp-shadow);
-  padding: 5px 6px 5px 8px;
+  padding: 4px 5px;
   user-select: none;
   cursor: grab;
 }
 .fp-scope .fp-toolbar[data-dragging="true"] { cursor: grabbing; }
-.fp-scope .fp-drag-handle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--fp-ink-3);
-  padding-inline: 2px;
+.fp-scope .fp-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--fp-line);
+  margin-inline: 2px;
+  flex: none;
 }
 
 .fp-scope .fp-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   height: 28px;
   border-radius: 999px;
   padding: 0 12px;
@@ -125,6 +125,10 @@ export const INJECT_CSS = `
 }
 .fp-scope .fp-btn-primary { background: var(--fp-primary); color: var(--fp-on-primary); }
 .fp-scope .fp-btn-primary:hover:not(:disabled) { background: var(--fp-primary-hover); }
+.fp-scope .fp-btn-success { background: var(--fp-fill); color: var(--fp-filled); font-weight: 600; font-variant-numeric: tabular-nums; }
+.fp-scope .fp-btn-success:hover:not(:disabled) { background: var(--fp-fill-hover); }
+.fp-scope .fp-btn-warn { background: var(--fp-warn-bg); color: var(--fp-warning); font-weight: 600; font-variant-numeric: tabular-nums; }
+.fp-scope .fp-btn-warn:hover:not(:disabled) { background: var(--fp-fill-hover); }
 .fp-scope .fp-btn-tint { background: var(--fp-tint); color: var(--fp-link); }
 .fp-scope .fp-btn-tint:hover:not(:disabled) { background: var(--fp-fill-hover); }
 .fp-scope .fp-btn-text { color: var(--fp-link); }
@@ -298,7 +302,10 @@ export const INJECT_CSS = `
   flex: none;
 }
 .fp-scope .fp-dot-on { border: none; background: var(--fp-primary); }
-.fp-scope .fp-picker-actions { display: flex; gap: 2px; }
+.fp-scope .fp-picker-actions { display: flex; gap: 2px; opacity: 0; transition: opacity .12s ease; }
+.fp-scope .fp-picker-row:hover .fp-picker-actions,
+.fp-scope .fp-picker-row:focus-within .fp-picker-actions { opacity: 1; }
+.fp-scope .fp-menu-compact { min-width: 172px; }
 .fp-scope .fp-mini-btn {
   display: inline-flex;
   align-items: center;

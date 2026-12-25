@@ -11,11 +11,11 @@ import {
   deleteProfileCandidate,
   setProfilePin,
   bumpProfileCandidateHit,
-} from '@/lib/storage/profile-candidates';
+} from '@/lib/storage/candidate-store';
 import {
   setProfileDomainPref,
   listForResume,
-} from '@/lib/storage/profile-domain-prefs-store';
+} from '@/lib/storage/candidate-store';
 
 beforeEach(async () => {
   await chrome.storage.local.clear();

@@ -1,6 +1,7 @@
 import type { PlatformAdapter, FillSource, InputType } from './adapters/types';
-import { matchField, rehomeAmbiguousDates } from './heuristic/engine';
-import { extractSignals } from './heuristic/signals';
+import { matchFieldFromSignals, rehomeAmbiguousDates } from './heuristic/engine';
+import { extractSignals, type ElementSignals } from './heuristic/signals';
+import { computeSignatureIndexed, findLabelTextIndexed, indexDocument, type DocumentIndex } from './doc-index';
 
 type ScannedStatus = 'recognized' | 'unrecognized';
 
@@ -12,17 +13,19 @@ export interface ScannedItem {
   confidence: number;
   source: FillSource;
   status: ScannedStatus;
+  /** Precomputed during single-pass scan so downstream phases never re-walk the DOM. */
+  signature?: string;
+  signals?: ElementSignals;
 }
 
-/**
- * Identify fields on a page. Does NOT fill or mutate DOM values.
- * Runs adapter + heuristic cascade, identical to orchestrateFill's Phase 1+2,
- * but returns recognized/unrecognized items without applying values.
- */
+const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'reset', 'button', 'image']);
+
 export async function scanFields(
   doc: Document,
   adapter: PlatformAdapter | null,
+  existingIndex?: DocumentIndex,
 ): Promise<ScannedItem[]> {
+  const index = existingIndex ?? indexDocument(doc);
   const items: ScannedItem[] = [];
   const handled = new Set<Element>();
 
@@ -31,7 +34,6 @@ export async function scanFields(
     try {
       mappings = adapter.scan(doc);
     } catch {
-      // Buggy adapter — fall back to heuristic-only for this page.
       mappings = [];
     }
     for (const m of mappings) {
@@ -48,46 +50,47 @@ export async function scanFields(
     }
   }
 
-  const inputs = Array.from(
-    doc.querySelectorAll<HTMLElement>('input, select, textarea, [contenteditable]'),
-  ).filter((el) => {
-    const tag = el.tagName.toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
-    const ce = el.getAttribute('contenteditable');
-    if (ce === 'true' || ce === '' || ce === 'plaintext-only') return true;
-    return el.isContentEditable;
-  });
-  for (const el of inputs) {
+  const signalsByEl = new Map<Element, ElementSignals>();
+
+  for (const el of index.controls) {
     if (handled.has(el)) continue;
-    if (el.tagName.toLowerCase() === 'input') {
+    if (el.tagName === 'INPUT') {
       const type = (el.getAttribute('type') ?? 'text').toLowerCase();
-      if (['hidden', 'submit', 'reset', 'button', 'image'].includes(type)) continue;
+      if (SKIPPED_INPUT_TYPES.has(type)) continue;
     }
-    let m: ReturnType<typeof matchField> = null;
+
+    const rawLabel = findLabelTextIndexed(el, index);
+    const signals = extractSignals(el, index, rawLabel);
+    const signature = computeSignatureIndexed(el, index, rawLabel);
+    let m: ReturnType<typeof matchFieldFromSignals> = null;
     try {
-      m = matchField(el);
+      m = matchFieldFromSignals(el, signals);
     } catch {
-      // Detached or weird DOM — treat as unrecognized.
       m = null;
     }
+
     if (!m || m.confidence < 0.5) {
       const label =
-        el.getAttribute('aria-label') ??
-        el.getAttribute('placeholder') ??
-        el.getAttribute('name') ??
-        el.getAttribute('id') ??
-        '';
+        el.getAttribute('aria-label')
+        ?? el.getAttribute('placeholder')
+        ?? el.getAttribute('name')
+        ?? el.getAttribute('id')
+        ?? '';
       items.push({
         element: el,
         resumePath: '',
         label,
-        inputType: m?.inputType ?? extractSignals(el).inputType,
+        inputType: m?.inputType ?? signals.inputType,
         confidence: m?.confidence ?? 0,
         source: 'heuristic',
         status: 'unrecognized',
+        signature,
+        signals,
       });
       continue;
     }
+
+    signalsByEl.set(el, signals);
     items.push({
       element: el,
       resumePath: m.resumePath,
@@ -96,20 +99,23 @@ export async function scanFields(
       confidence: m.confidence,
       source: 'heuristic',
       status: 'recognized',
+      signature,
+      signals,
     });
   }
 
-  // 猎聘 labels none of its date inputs, so a bare 「开始时间」 has to borrow its
-  // entity from the other fields in the same entry container. That evidence
-  // only exists once the whole page is scanned, which is why it runs here
-  // rather than inside matchField.
   const rehomed = rehomeAmbiguousDates(
     items
       .filter((it) => it.status === 'recognized' && it.source === 'heuristic')
       .map((it) => ({
-        element: it.element, resumePath: it.resumePath, label: it.label,
-        inputType: it.inputType, confidence: it.confidence, source: 'heuristic' as const,
+        element: it.element,
+        resumePath: it.resumePath,
+        label: it.label,
+        inputType: it.inputType,
+        confidence: it.confidence,
+        source: 'heuristic' as const,
       })),
+    signalsByEl,
   );
   const byElement = new Map(rehomed.map((m) => [m.element, m.resumePath]));
   for (const it of items) {

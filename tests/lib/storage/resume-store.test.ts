@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   createResume, getResume, listResumes, updateResume, deleteResume, renameResume,
   getActiveResumeId, setActiveResumeId, importResume, resolveActiveResume, INVALID_BACKUP_ERROR,
@@ -6,7 +6,7 @@ import {
 import {
   setProfileDomainPref,
   listForResume,
-} from '@/lib/storage/profile-domain-prefs-store';
+} from '@/lib/storage/candidate-store';
 
 describe('resume-store', () => {
   it('creates a new resume with generated id and timestamps', async () => {
@@ -230,12 +230,17 @@ describe('resume-store · resolveActiveResume repairs the selection', () => {
   // while the fill path returned null, so a populated profile showed a healthy
   // completion bar next to fills that produced nothing.
   it('falls back to the first resume when no id is set, and persists it', async () => {
-    await chrome.storage.local.clear();
-    const first = await createResume('one');
-    await createResume('two');
-    await chrome.storage.local.remove('formpilot:activeResumeId');
-    expect((await resolveActiveResume())!.meta.id).toBe(first.meta.id);
-    expect(await getActiveResumeId()).toBe(first.meta.id);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    try {
+      await chrome.storage.local.clear();
+      const first = await createResume('one');
+      await createResume('two');
+      await chrome.storage.local.remove('formpilot:activeResumeId');
+      expect((await resolveActiveResume())!.meta.id).toBe(first.meta.id);
+      expect(await getActiveResumeId()).toBe(first.meta.id);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it('repairs a dangling id left behind by a deleted resume', async () => {
@@ -363,5 +368,90 @@ describe('resume-store · dropped fields fold into their replacement', () => {
     const r = await createResume('modern');
     await updateResume(r.meta.id, { skills: { languages: ['Go'], tools: ['Git'], certificates: [] } });
     expect((await getResume(r.meta.id))!.skills.tools).toEqual(['Git']);
+  });
+
+  it('fills missing fields and upgrades legacy string phone/email on read', async () => {
+    await chrome.storage.local.clear();
+    const now = Date.now();
+    await chrome.storage.local.set({
+      'formpilot:resumes': [{
+        meta: { id: 'old-1', name: '旧资料', createdAt: now, updatedAt: now },
+        basic: {
+          name: '李明',
+          phone: '13900139000',
+          email: '',
+          location: '北京',
+        },
+        education: [{ school: '北京大学' }],
+        work: [{ company: '示例公司' }],
+        projects: [{ name: '项目A' }],
+        skills: { languages: ['TS'], frameworks: ['Vue'] },
+        jobPreference: { positions: ['前端'] },
+        custom: [{ key: '备注' }],
+      }],
+    });
+
+    const first = await getResume('old-1');
+    const second = await getResume('old-1');
+    expect(first).not.toBeNull();
+    expect(first!.basic.workStartDate).toBe('');
+    expect(first!.basic.currentSalary).toBe('');
+    expect(first!.basic.jobStatus).toBe('');
+    expect(first!.basic.summary).toBe('');
+    expect(first!.basic.socialLinks).toEqual({});
+    expect(first!.basic.phone).toHaveLength(1);
+    expect(first!.basic.phone[0].value).toBe('13900139000');
+    // Stable candidate id across reads until persisted.
+    expect(first!.basic.phone[0].id).toBe(second!.basic.phone[0].id);
+    expect(first!.basic.phonePinnedId).toBeNull();
+    expect(first!.basic.email).toEqual([]);
+    expect(first!.basic.emailPinnedId).toBeNull();
+    expect(first!.education[0].honors).toEqual([]);
+    expect(first!.education[0].startDate).toBe('');
+    expect(first!.work[0].description).toBe('');
+    expect(first!.projects[0].techStack).toEqual([]);
+    expect(first!.skills).toEqual({ languages: ['TS'], tools: ['Vue'], certificates: [] });
+    expect(first!.jobPreference).toEqual({
+      positions: ['前端'],
+      industries: [],
+      salaryRange: '',
+      jobType: '',
+      availableDate: '',
+    });
+    expect(first!.custom).toEqual([{ key: '备注', value: '' }]);
+  });
+
+  it('normalizes partial section entries during importResume', async () => {
+    const imported = await importResume(JSON.stringify({
+      basic: { name: '导入用户' },
+      education: [{ school: '清华大学' }],
+      projects: [{ name: 'Demo' }],
+      skills: { frameworks: ['Svelte'] },
+      jobPreference: { positions: ['全栈'] },
+    }));
+    expect(imported.education[0].honors).toEqual([]);
+    expect(imported.education[0].startDate).toBe('');
+    expect(imported.projects[0].techStack).toEqual([]);
+    expect(imported.skills).toEqual({ languages: [], tools: ['Svelte'], certificates: [] });
+    expect(imported.jobPreference.salaryRange).toBe('');
+  });
+
+  it('drops stored resume entries with missing or empty meta.id', async () => {
+    await chrome.storage.local.set({
+      'formpilot:resumes': [
+        { meta: { name: 'no-id' }, basic: { name: 'Ghost' } },
+        { meta: { id: '', name: 'empty-id' }, basic: { name: 'Empty' } },
+        { meta: { id: 'valid-1', name: 'Valid' }, basic: { name: 'Real' } },
+      ],
+    });
+    const list = await listResumes();
+    expect(list.map((r) => r.meta.id)).toEqual(['valid-1']);
+  });
+
+  it('returns null from getActiveResumeId for non-string or empty-string stored values', async () => {
+    for (const bad of ['', 123, null, {}, []]) {
+      await chrome.storage.local.set({ 'formpilot:activeResumeId': bad });
+      expect(await getActiveResumeId()).toBeNull();
+    }
   });
 });

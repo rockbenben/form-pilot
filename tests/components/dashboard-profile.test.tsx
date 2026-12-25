@@ -61,7 +61,7 @@ async function switchFromAnotherView(id: string) {
   }
 }
 
-it('opens the PDF/Word file picker before the active profile has loaded', async () => {
+it('opens the JSON backup file picker before the active profile has loaded', async () => {
   const profile = await createResume('Empty');
   await setActiveResumeId(profile.meta.id);
   const local = chrome.storage.local;
@@ -77,9 +77,9 @@ it('opens the PDF/Word file picker before the active profile has loaded', async 
   try {
     await act(async () => root.render(<Dashboard />));
     const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
-    expect(input.accept).toBe('.pdf,.doc,.docx');
+    expect(input.accept).toBe('.json');
     await act(async () => release());
-    expect(input.accept).toBe('.pdf,.doc,.docx');
+    expect(input.accept).toBe('.json');
   } finally {
     vi.restoreAllMocks();
   }
@@ -199,4 +199,92 @@ it('retains the pending edit when the profile still exists and storage rejects t
     storage.mockRestore();
     consoleError.mockRestore();
   }
+});
+
+it('opens a legacy stored profile missing newer schema fields without crashing the section', async () => {
+  // Real pre-1.3 stored resume: created before workStartDate/currentSalary/jobStatus/summary
+  // were added, with legacy string phone/email, legacy skills.frameworks, and a partial
+  // education entry like writeback produces.
+  const legacyId = 'legacy-profile-1';
+  const now = Date.now();
+  await chrome.storage.local.set({
+    'formpilot:resumes': [{
+      meta: { id: legacyId, name: '旧版资料', createdAt: now, updatedAt: now },
+      basic: {
+        name: '张伟',
+        nameEn: '',
+        phone: '13800138000',
+        email: 'wei@example.com',
+        gender: '男',
+        birthday: '1995-08',
+        age: 0,
+        nationality: '中国',
+        ethnicity: '',
+        politicalStatus: '',
+        location: '上海',
+        willingLocations: ['上海'],
+        avatar: '',
+        socialLinks: { github: 'https://github.com/wei' },
+      },
+      education: [{ school: '复旦大学' }],
+      work: [{ company: '示例科技' }],
+      projects: [{ name: 'FormPilot' }],
+      skills: { languages: ['TypeScript'], frameworks: ['React'], tools: [], certificates: [] },
+      jobPreference: { positions: ['前端'], industries: [] },
+      custom: [{ key: '到岗时间' }],
+    }],
+    'formpilot:activeResumeId': legacyId,
+  });
+
+  await act(async () => root.render(<Dashboard />));
+
+  expect(host.textContent).not.toContain(t('section.error.title'));
+  expect(nameField().value).toBe('张伟');
+});
+
+it('renders a v1.2 profile missing workStartDate/currentSalary and persists edits cleanly', async () => {
+  vi.useFakeTimers();
+  const legacyId = 'v12-profile';
+  const now = Date.now();
+  await chrome.storage.local.set({
+    'formpilot:resumes': [{
+      meta: { id: legacyId, name: 'v1.2', createdAt: now, updatedAt: now },
+      basic: {
+        name: '王芳',
+        nameEn: '',
+        phone: [{ id: 'p1', value: '13800001111', label: '', hitCount: 1, createdAt: now, updatedAt: now, lastUrl: '' }],
+        phonePinnedId: null,
+        email: [],
+        emailPinnedId: null,
+        gender: '',
+        birthday: '',
+        age: 0,
+        nationality: '',
+        ethnicity: '',
+        politicalStatus: '',
+        location: '',
+        willingLocations: [],
+        avatar: '',
+        socialLinks: {},
+      },
+      education: [],
+      work: [],
+      projects: [],
+      skills: { languages: [], frameworks: [], tools: [], certificates: [] },
+      jobPreference: { positions: [], industries: [], salaryRange: '', jobType: '', availableDate: '' },
+      custom: [],
+    }],
+    'formpilot:activeResumeId': legacyId,
+  });
+
+  await act(async () => root.render(<Dashboard />));
+
+  expect(host.textContent).not.toContain(t('section.error.title'));
+  expect(nameField().value).toBe('王芳');
+  act(() => editName('王芳芳'));
+  await act(async () => vi.advanceTimersByTimeAsync(500));
+  const saved = await getResume(legacyId);
+  expect(saved?.basic.name).toBe('王芳芳');
+  expect(saved?.basic.phone[0].value).toBe('13800001111');
+  expect(saved?.basic.workStartDate).toBe('');
 });

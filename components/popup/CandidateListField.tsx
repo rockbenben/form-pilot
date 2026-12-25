@@ -1,7 +1,6 @@
-// components/popup/CandidateListField.tsx
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StarIcon, EditIcon, TrashIcon, PlusIcon } from '@/lib/ui/icons';
-import type { FieldCandidate } from '@/lib/capture/candidate';
+import { resolveCandidate, type FieldCandidate } from '@/lib/capture/candidate';
 import { useI18n, arrow } from '@/lib/i18n';
 
 export interface CandidateListFieldProps {
@@ -17,20 +16,6 @@ export interface CandidateListFieldProps {
   onClearDomainPref: (domain: string) => void;
 }
 
-/** Tiebreak sort matching resolveCandidate's step 3-5 (no domain context). */
-function pickDefault(candidates: FieldCandidate[], pinnedId: string | null): FieldCandidate | null {
-  if (candidates.length === 0) return null;
-  if (pinnedId) {
-    const p = candidates.find((c) => c.id === pinnedId);
-    if (p) return p;
-  }
-  return [...candidates].sort((a, b) => {
-    if (b.hitCount !== a.hitCount) return b.hitCount - a.hitCount;
-    if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt;
-    return a.createdAt - b.createdAt;
-  })[0];
-}
-
 export default function CandidateListField({
   label, candidates, pinnedId, domainPrefs,
   valueInputPlaceholder,
@@ -39,6 +24,7 @@ export default function CandidateListField({
   const { t, locale } = useI18n();
   const [adding, setAdding] = useState(false);
   const [quickValue, setQuickValue] = useState('');
+  const [singleValue, setSingleValue] = useState(candidates[0]?.value ?? '');
   const [addValue, setAddValue] = useState('');
   const [addLabel, setAddLabel] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -46,13 +32,28 @@ export default function CandidateListField({
   const [editValue, setEditValue] = useState('');
   const [editLabel, setEditLabel] = useState('');
 
-  const def = pickDefault(candidates, pinnedId);
+  const sole = candidates.length === 1 ? candidates[0] : null;
+  useEffect(() => {
+    setSingleValue(sole?.value ?? '');
+  }, [sole?.id, sole?.value]);
+
+  const def = resolveCandidate(candidates, pinnedId, '', {});
 
   const submitQuick = () => {
     const trimmed = quickValue.trim();
     if (!trimmed) return;
     onAdd(trimmed, '');
     setQuickValue('');
+  };
+
+  const commitSingle = () => {
+    if (!sole) return;
+    const trimmed = singleValue.trim();
+    if (!trimmed) {
+      onDelete(sole.id);
+    } else if (trimmed !== sole.value) {
+      onUpdate(sole.id, trimmed, sole.label ?? '');
+    }
   };
 
   const resetAdd = () => { setAdding(false); setAddValue(''); setAddLabel(''); };
@@ -88,15 +89,14 @@ export default function CandidateListField({
         {!adding && (
           <button
             type="button"
-            className="fp-focus inline-flex min-h-6 items-center gap-1 rounded-full px-2 text-xs font-medium text-link hover:bg-tint transition-colors"
+            className="fp-focus inline-flex min-h-6 items-center gap-1 rounded-full px-2 text-xs font-medium text-ink3 hover:text-link hover:bg-tint transition-colors"
             onClick={() => setAdding(true)}
           >
-            <PlusIcon size={13} />{t('profile.candidate.add')}
+            <PlusIcon size={12} />{t('profile.candidate.add')}
           </button>
         )}
       </div>
 
-      {/* Empty state: let users type directly into an input box instead of a dead label */}
       {candidates.length === 0 && !adding && (
         <div className="flex items-center gap-2">
           <input
@@ -121,14 +121,28 @@ export default function CandidateListField({
         </div>
       )}
 
-      {candidates.length > 0 && (
+      {sole && !adding && (
+        <input
+          type="text"
+          className="fp-input"
+          value={singleValue}
+          onChange={(e) => setSingleValue(e.target.value)}
+          onBlur={commitSingle}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') { e.preventDefault(); commitSingle(); }
+          }}
+          placeholder={valueInputPlaceholder}
+        />
+      )}
+
+      {(candidates.length >= 2 || (sole && adding)) && (
         <div className="rounded-lg border border-line bg-sunken/70 divide-y divide-line">
           {candidates.map((c) => {
             const isEditing = editingId === c.id;
             const isDefault = def?.id === c.id;
             const isPinned = pinnedId === c.id;
             return (
-              <div key={c.id} className="flex items-center gap-2.5 text-xs px-3 py-2">
+              <div key={c.id} className="group flex items-center gap-2.5 text-xs px-3 py-2">
                 {!isEditing && isDefault && (
                   <span className="shrink-0 px-2 py-0.5 rounded-full bg-tint text-[11px] font-semibold text-link">
                     {t('profile.candidate.default')}

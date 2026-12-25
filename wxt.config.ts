@@ -33,6 +33,12 @@ export default defineConfig({
     // change all your data on all websites" and is the first thing store
     // review asks about.
     permissions: ['storage', 'activeTab'],
+    web_accessible_resources: [
+      {
+        resources: ['locales/*.json'],
+        matches: ['http://*/*', 'https://*/*'],
+      },
+    ],
     commands: {
       'toggle-toolbar': {
         suggested_key: { default: 'Alt+Shift+F' },

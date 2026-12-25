@@ -1,41 +1,25 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { LOCALES, MESSAGES, DEFAULT_LOCALE, type Locale } from '@/lib/i18n';
-import { en } from '@/lib/i18n/en';
+import { LOCALES, DEFAULT_LOCALE, type Locale } from '@/lib/i18n/core';
 
-/**
- * `t()` returns the key itself when a translation is missing
- * (`lib/i18n/index.ts`), so a key present in only one dictionary does not throw,
- * does not warn, and does not fail any test — it just renders `nav.settings` in
- * the middle of the UI, in whichever locale is missing it.
- *
- * With 18 hand-maintained dictionaries this is the single most likely way for
- * the i18n to rot: someone adds a key to `en.ts`, ships, and four locales
- * silently render raw keys. Nothing else in the suite can see that.
- *
- * The dictionaries are literal-keyed objects, so `Object.keys` yields `string[]`
- * that cannot index them directly. Widening here keeps the loops below honest
- * about looking up by an arbitrary key.
- */
-const EN = en as Record<string, string>;
+const LOCALES_DIR = path.join(process.cwd(), 'public', 'locales');
+const readDict = (code: Locale): Record<string, string> =>
+  JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, `${code}.json`), 'utf8'));
 
-// The set of variables a locale must interpolate. Deliberately a set, not a
-// multiset: a plural-form value spells `{n}` once per form ('{n} day ago|||
-// {n} days ago') while a number-neutral language states it once, and both are
-// complete. What must not drift is *which* variables a string demands.
+const EN = readDict(DEFAULT_LOCALE);
+
 const placeholders = (s: string) =>
   [...new Set([...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort().join(',');
 
-/** Every locale except the reference one, with its dictionary. */
 const OTHERS = LOCALES.map((l) => l.code)
   .filter((code): code is Locale => code !== DEFAULT_LOCALE)
-  .map((code) => ({ code, dict: MESSAGES[code] as Record<string, string> }));
+  .map((code) => ({ code, dict: readDict(code) }));
 
 describe('translation dictionaries', () => {
   const enKeys = Object.keys(EN).sort();
 
   it('covers every locale in LOCALES with a real dictionary', () => {
-    // Guard against a vacuous pass: if a dictionary import ever resolved to an
-    // empty object, every comparison below would succeed while checking nothing.
     expect(LOCALES.length).toBe(18);
     for (const { code, dict } of OTHERS) {
       expect(Object.keys(dict).length, `${code} is empty`).toBeGreaterThan(0);

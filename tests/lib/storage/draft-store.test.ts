@@ -78,4 +78,32 @@ describe('draft-store', () => {
     const keys = Object.keys(after['formpilot:drafts'] as object);
     expect(keys.sort()).toEqual(['https://new.com/']);
   });
+
+  it('tolerates corrupted storage shapes in listDrafts, getDraft, and saveDraft', async () => {
+    await chrome.storage.local.set({ 'formpilot:drafts': 'corrupted-string' });
+    expect(await listDrafts()).toEqual([]);
+    expect(await getDraft('https://a.com/')).toBeNull();
+    await saveDraft('https://a.com/', fields);
+    expect((await getDraft('https://a.com/'))?.fields).toEqual(fields);
+
+    const now = Date.now();
+    await chrome.storage.local.set({
+      'formpilot:drafts': {
+        'https://null.com/': null,
+        'https://nofields.com/': { url: 'https://nofields.com/', savedAt: now },
+        'https://partial.com/': {
+          url: 'https://partial.com/',
+          savedAt: now,
+          fields: [null, { signature: 's1' }],
+        },
+      },
+    });
+    const list = await listDrafts();
+    expect(list).toHaveLength(1);
+    expect(list[0].url).toBe('https://partial.com/');
+    expect(list[0].fields).toEqual([
+      { selector: '', index: 0, kind: 'text', value: '', signature: 's1', label: '' },
+    ]);
+    expect(await getDraft('https://nofields.com/')).toBeNull();
+  });
 });

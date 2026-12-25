@@ -1,14 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import React from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { act } from 'react';
-import ResultBubble from '@/components/toolbar/ResultBubble';
+import { createResultBubbleElement } from '@/components/toolbar/mount';
 import type { FillResult } from '@/lib/engine/adapters/types';
 
-(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 let host: HTMLDivElement;
-let root: Root;
 
 const t = (key: string, vars?: Record<string, string | number>) => {
   const table: Record<string, string> = {
@@ -27,11 +21,9 @@ const t = (key: string, vars?: Record<string, string | number>) => {
 beforeEach(() => {
   host = document.createElement('div');
   document.body.appendChild(host);
-  root = createRoot(host);
 });
 
 afterEach(() => {
-  act(() => root.unmount());
   host.remove();
 });
 
@@ -53,18 +45,13 @@ describe('ResultBubble click-to-locate', () => {
       ],
     };
 
-    act(() => {
-      root.render(<ResultBubble result={result} onClose={() => {}} t={t} />);
-    });
+    host.appendChild(createResultBubbleElement({ result, onClose: () => {}, t }));
 
     const locateBtn = host.querySelector<HTMLButtonElement>('button[title="定位到输入框"]');
     expect(locateBtn).toBeTruthy();
     expect(locateBtn?.textContent).toContain('姓名');
 
-    act(() => {
-      locateBtn!.click();
-    });
-
+    locateBtn!.click();
     expect(input.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
     expect(input.focus).toHaveBeenCalledWith({ preventScroll: true });
 

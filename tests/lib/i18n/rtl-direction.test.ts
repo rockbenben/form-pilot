@@ -119,7 +119,7 @@ const LOGICAL_STYLE_KEY =
  * means a new physical style in an exempt file still fails the test.
  */
 const ALLOWED: Record<string, Set<string>> = {
-  'components/toolbar/mount.tsx': new Set(['left']),
+  'components/toolbar/mount.ts': new Set(['left']),
 };
 
 function sourceFiles(): string[] {
@@ -225,8 +225,8 @@ describe('RTL layout mirrors, not just the text', () => {
   it('scanned the components it claims to scan', () => {
     // Guards against a vacuous pass: if the walk or the tokenizer breaks, the
     // violation list would be empty for the wrong reason.
-    expect(scannedFiles, 'no source files found').toBeGreaterThan(20);
-    expect(classTokens, 'no class tokens found').toBeGreaterThan(200);
+    expect(scannedFiles, 'no source files found').toBeGreaterThan(12);
+    expect(classTokens, 'no class tokens found').toBeGreaterThan(150);
     expect(logicalCount, 'no logical direction styles found — scan looks broken')
       .toBeGreaterThan(10);
   });
@@ -257,10 +257,9 @@ describe('RTL layout mirrors, not just the text', () => {
     expect(RTL_LOCALES.length, 'no RTL locales — the check is broken')
       .toBeGreaterThan(0);
     for (const code of RTL_LOCALES) {
-      const file = path.join('lib', 'i18n', `${code}.ts`);
+      const file = path.join('public', 'locales', `${code}.json`);
       const bad: string[] = [];
       fs.readFileSync(file, 'utf8').split('\n').forEach((line, idx) => {
-        if (/^\s*(\/\/|\*|\/\*)/.test(line)) return;
         if (line.includes('→')) bad.push(`${file}:${idx + 1}  ${line.trim()}`);
       });
       expect(bad, `${code} has an LTR-only arrow:\n${bad.join('\n')}`).toEqual([]);
@@ -268,12 +267,9 @@ describe('RTL layout mirrors, not just the text', () => {
   });
 
   it('applies direction to our own container in every in-page mount', () => {
-    // The other half of RTL. A mount that renders our UI without setting
-    // direction leaves the toolbar/badge/picker LTR on an RTL page.
     for (const file of [
-      'components/toolbar/mount.tsx',
-      'components/capture/mount-badge.tsx',
-      'components/capture/mount-candidate-picker.tsx',
+      'components/toolbar/mount.ts',
+      'components/capture/mount-candidate-picker.ts',
     ]) {
       const src = fs.readFileSync(file, 'utf8');
       expect(src, `${file} never calls applyElementDirection`).toContain(

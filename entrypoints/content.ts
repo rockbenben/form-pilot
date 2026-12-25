@@ -5,9 +5,27 @@ import { STATUS_HEX } from '@/lib/ui/field-status';
 import type { Resume, Settings } from '@/lib/storage/types';
 import { createEmptyResume } from '@/lib/storage/types';
 import type { DraftSnapshot, PageMemoryEntry } from '@/lib/capture/types';
-import type { FormEntry } from '@/lib/storage/form-store';
-import { mountToolbar } from '@/components/toolbar/mount';
-import { mountDraftBadge } from '@/components/capture/mount-badge';
+import {
+  bumpFormHitsBatch,
+  bumpProfileHitsBatch,
+  deleteCandidate,
+  deleteProfileCandidate,
+  loadFillContext,
+  normalizeDomain,
+  saveFormEntries,
+  setDomainPref,
+  setFormPin,
+  setProfileDomainPref,
+  setProfilePin,
+  writeBackToResume,
+  type ProfileCandidatePath,
+} from '@/lib/storage/candidate-store';
+import { getSettings, normalizeSettings, setSiteOverride, updateSettings } from '@/lib/storage/settings-store';
+import { resolveActiveResume } from '@/lib/storage/resume-store';
+import { countFields } from '@/lib/storage/resume-utils';
+import { deleteDraft, getDraft, saveDraft } from '@/lib/storage/draft-store';
+import { getPageMemory, savePageMemory } from '@/lib/storage/page-memory-store';
+import { mountToolbar, type MountedToolbar, type RememberResult } from '@/components/toolbar/mount';
 import { serializeFields } from '@/lib/capture/serializer';
 import { restoreFields } from '@/lib/capture/restorer';
 import { scanFields } from '@/lib/engine/scanner';
@@ -16,127 +34,79 @@ import { normalizeUrlForDraft, normalizeUrlForMemory } from '@/lib/capture/url-k
 import { resolveSiteOverride, safeHostname } from '@/lib/capture/domain-match';
 import { probeResumeFields } from '@/lib/engine/probe';
 import { resolveVisibility, visibilityReason, type VisibilityReason } from '@/lib/engine/visibility';
-import { normalizeDomain, type FieldDomainPrefs } from '@/lib/storage/domain-prefs-store';
-import { makeT, resolveLocale } from '@/lib/i18n';
+import { loadT, makeT, resolveLocale, type TranslateFn } from '@/lib/i18n/core';
 import { restoredMessage } from '@/lib/ui/message-outcome';
 import { computeSignatureFor } from '@/lib/capture/signature';
 import { wireCandidatePicker } from '@/lib/capture/picker-wiring';
 import type { MountedCandidatePicker } from '@/components/capture/mount-candidate-picker';
 
-// Count contenteditable surfaces as form elements too, so pages that are mostly
-// rich-text editors / comment boxes still pass the activation gate.
-// `[contenteditable]:not([contenteditable="false"])` catches true, empty, and
-// plaintext-only without enumerating each.
-//
-// Shared with observeFormChanges() below, which watches for the same elements
-// appearing later. Two copies of this selector used to live in this file; they
-// had to be kept in step by hand, and the gate and the observer disagreeing
-// would mean a form the observer can see and the gate cannot (or vice versa).
 const FORM_SELECTOR =
   'input, select, textarea, [contenteditable]:not([contenteditable="false"])';
 
 export default defineContentScript({
-  // Injection is scoped by the in-script form-element gate below (> 3 inputs);
-  // matching broadly keeps the extension usable on generic form sites
-  // (问卷星, 金数据, 腾讯文档表单, Google Forms, ATS pages that don't match
-  // the narrower host list we used to ship). Non-form pages exit before
-  // mounting anything.
   matches: ['http://*/*', 'https://*/*'],
   cssInjectionMode: 'ui',
 
   async main(ctx) {
-    await new Promise((r) => setTimeout(r, 1000));
+    // Yield briefly for SPA hydration without the legacy 1,000 ms hardcoded sleep.
+    await new Promise<void>((resolve) => {
+      if (typeof requestIdleCallback === 'function') {
+        requestIdleCallback(() => resolve(), { timeout: 50 });
+      } else {
+        setTimeout(resolve, 0);
+      }
+    });
 
     const countFormElements = () => document.querySelectorAll(FORM_SELECTOR).length;
 
-    // Load settings
     let settings: Settings | null = null;
     try {
-      const res = await chrome.runtime.sendMessage({ type: 'GET_SETTINGS' });
-      if (res?.ok) settings = res.data as Settings;
+      settings = await getSettings();
     } catch { /* use defaults */ }
 
     const stored = await chrome.storage.local.get('formpilot:locale');
     const locale = resolveLocale(stored['formpilot:locale']);
-    const t = makeT(locale);
+    let t: TranslateFn = makeT(locale);
+    let localeLoaded = false;
+    async function ensureLocale(): Promise<TranslateFn> {
+      if (!localeLoaded) {
+        t = await loadT(locale);
+        localeLoaded = true;
+      }
+      return t;
+    }
 
     const DEFAULT_POSITION = { x: 16, y: 80 };
     const initialPosition = settings?.toolbarPosition ?? DEFAULT_POSITION;
     let skipSensitive = settings?.skipSensitive ?? true;
 
-    // Cache active-resume presence (refreshed on fetch)
     let hasActive = false;
+    let currentDraft: DraftSnapshot | null = null;
+    let pageDirty = false;
+    let programmaticFill = false;
+    let lastFillResult: FillResult | null = null;
+    let autoDraftTimer: ReturnType<typeof setTimeout> | undefined;
 
     async function fetchActiveResume(): Promise<Resume | null> {
       try {
-        const res = await chrome.runtime.sendMessage({ type: 'GET_ACTIVE_RESUME' });
-        if (res?.ok) {
-          hasActive = !!res.data;
-          return res.data as Resume | null;
-        }
+        const res = await resolveActiveResume();
+        hasActive = !!res;
+        return res;
       } catch { /* ignore */ }
       return null;
     }
 
-    interface FillContext {
-      resume: Resume | null;
-      memory: PageMemoryEntry[];
-      formEntries: Record<string, FormEntry>;
-      domainPrefs: FieldDomainPrefs;
-      currentDomain: string;
-      profileDomainPrefs: Record<string, Record<string, string>>;
-    }
-
-    /**
-     * Batched fetch for handleFill — one IPC round-trip instead of three.
-     * Background resolves the active resume, per-URL memory, and the global
-     * form-entries map in parallel.
-     */
-    async function fetchFillContext(): Promise<FillContext> {
-      const currentDomain = normalizeDomain(window.location.hostname);
-      try {
-        const res = await chrome.runtime.sendMessage({
-          type: 'GET_FILL_CONTEXT',
-          memoryUrl: normalizeUrlForMemory(window.location.href),
-          pageDomain: currentDomain,
-        });
-        if (res?.ok) {
-          const data = res.data as FillContext;
-          hasActive = !!data.resume;
-          return {
-            resume: data.resume,
-            memory: data.memory ?? [],
-            formEntries: data.formEntries ?? {},
-            domainPrefs: data.domainPrefs ?? {},
-            currentDomain: data.currentDomain || currentDomain,
-            profileDomainPrefs: data.profileDomainPrefs ?? {},
-          };
-        }
-      } catch { /* ignore */ }
-      return {
-        resume: null,
-        memory: [],
-        formEntries: {},
-        domainPrefs: {},
-        currentDomain,
-        profileDomainPrefs: {},
-      };
-    }
-
-    // ── Fill handler ────────────────────────────────────────────────────────
     async function handleFill(): Promise<FillResult> {
-      // `empty: 0` was missing. This object is what a fill returns when it
-      // cannot run, and it travels to the popup, which reads `.empty` for the
-      // 「待补」 count and to decide whether to show the "complete your profile"
-      // hint. Undefined there rendered a NaN-wide bar segment and hid the hint.
       const empty: FillResult = { items: [], filled: 0, uncertain: 0, empty: 0, unrecognized: 0 };
-      // Unmount any pickers from a previous fill before starting a new one.
       for (const p of mountedPickers) { try { p.unmount(); } catch { /* ignore */ } }
       mountedPickers = [];
+      programmaticFill = true;
       try {
-        const { resume, memory, formEntries, domainPrefs, currentDomain, profileDomainPrefs } = await fetchFillContext();
+        const currentDomain = normalizeDomain(window.location.hostname);
+        const { resume, memory, formEntries, domainPrefs, profileDomainPrefs } =
+          await loadFillContext(normalizeUrlForMemory(window.location.href), currentDomain);
+        hasActive = !!resume;
         const adapter = findAdapter(window.location.href);
-        // A missing resume is fine — memory + form entries still let us fill.
         const effectiveResume = resume ?? createEmptyResume('_', '_');
         const result = await orchestrateFill(
           document,
@@ -150,42 +120,28 @@ export default defineContentScript({
           skipSensitive,
         );
         applyFieldHighlights(result);
-        // Fire-and-forget BUMP_FORM_HIT for every Phase 4 fill.
+        lastFillResult = result;
         const hits = result.formHits ?? [];
-        for (const hit of hits) {
-          chrome.runtime.sendMessage({
-            type: 'BUMP_FORM_HIT',
-            signature: hit.signature,
-            candidateId: hit.candidateId,
-            sourceUrl: window.location.href,
-          });
+        if (hits.length > 0) {
+          void bumpFormHitsBatch(hits, window.location.href).catch(() => {});
         }
 
-        const profileHits = result.profileHits ?? [];
-        for (const hit of profileHits) {
-          chrome.runtime.sendMessage({
-            type: 'BUMP_PROFILE_HIT',
-            resumePath: hit.resumePath,
-            candidateId: hit.candidateId,
-            sourceUrl: window.location.href,
-          });
+        const profileHits = (result.profileHits ?? []).filter(
+          (h): h is { resumePath: ProfileCandidatePath; candidateId: string } =>
+            h.resumePath === 'basic.phone' || h.resumePath === 'basic.email',
+        );
+        if (resume && profileHits.length > 0) {
+          void bumpProfileHitsBatch(resume.meta.id, profileHits, window.location.href).catch(() => {});
         }
 
-        // Mount a ▾ picker beside every multi-candidate field. Both phases run
-        // the same implementation (lib/capture/picker-wiring.ts); what differs
-        // is only the IPC vocabulary, the stored value shape, and where
-        // "manage all" lands in the dashboard.
         for (const it of result.items) {
           if (!it.element) continue;
           const element = it.element;
 
-          // Phase 4: signature-keyed form entries.
           if (it.source === 'form') {
             const sig = computeSignatureFor(element);
             const entry = formEntries[sig];
-            if (!entry) continue;
-            if (entry.kind === 'checkbox') continue;
-            if (entry.candidates.length < 2) continue;
+            if (!entry || entry.kind === 'checkbox' || entry.candidates.length < 2) continue;
 
             wireCandidatePicker({
               element,
@@ -198,39 +154,25 @@ export default defineContentScript({
               candidates: entry.candidates,
               pinnedId: entry.pinnedId,
               currentCandidateId: hits.find((h) => h.signature === sig)?.candidateId ?? null,
-              // Form entries store what the site showed the user, so that is the
-              // string to write back.
               valueFor: (c) => (c.displayValue && c.displayValue.length > 0 ? c.displayValue : c.value),
               fallbackKind: entry.kind,
               rememberPromptValue: (_c, filled) => filled,
               onBump: (c) => {
-                chrome.runtime.sendMessage({
-                  type: 'BUMP_FORM_HIT',
-                  signature: sig,
-                  candidateId: c.id,
-                  sourceUrl: window.location.href,
-                });
+                void bumpFormHitsBatch([{ signature: sig, candidateId: c.id }], window.location.href).catch(() => {});
               },
               onRemember: (c) => {
-                chrome.runtime.sendMessage({
-                  type: 'SET_DOMAIN_PREF',
-                  signature: sig,
-                  domain: currentDomain,
-                  candidateId: c.id,
-                });
+                void setDomainPref(sig, currentDomain, c.id).catch(() => {});
               },
-              onPin: (candidateId) =>
-                chrome.runtime.sendMessage({ type: 'SET_FORM_PIN', signature: sig, candidateId }),
-              onDelete: (candidateId) =>
-                chrome.runtime.sendMessage({ type: 'DELETE_FORM_CANDIDATE', signature: sig, candidateId }),
+              onPin: (candidateId) => setFormPin(sig, candidateId),
+              onDelete: (candidateId) => deleteCandidate(sig, candidateId),
               manageAllHash: '#savedPages',
             });
             continue;
           }
 
-          // Phase 2: profile multi-value (basic.phone / basic.email).
           if (it.resumePath === 'basic.phone' || it.resumePath === 'basic.email') {
             if (!resume) continue;
+            const resumeId = resume.meta.id;
             const resumePath = it.resumePath;
             const candidates =
               resumePath === 'basic.phone' ? resume.basic.phone : resume.basic.email;
@@ -252,32 +194,16 @@ export default defineContentScript({
               currentCandidateId:
                 profileHits.find((h) => h.resumePath === resumePath)?.candidateId ?? null,
               valueFor: (c) => c.value,
-              // Phone / email can be text, tel, or a <select> for country-code
-              // splits; 'text' is only the last resort.
               fallbackKind: 'text',
-              // Profile candidates carry a human label ("个人手机") that reads
-              // better in the prompt than the raw number.
               rememberPromptValue: (c, filled) => c.label ?? filled,
               onBump: (c) => {
-                chrome.runtime.sendMessage({
-                  type: 'BUMP_PROFILE_HIT',
-                  resumePath,
-                  candidateId: c.id,
-                  sourceUrl: window.location.href,
-                });
+                void bumpProfileHitsBatch(resumeId, [{ resumePath, candidateId: c.id }], window.location.href).catch(() => {});
               },
               onRemember: (c) => {
-                chrome.runtime.sendMessage({
-                  type: 'SET_PROFILE_DOMAIN_PREF',
-                  resumePath,
-                  domain: currentDomain,
-                  candidateId: c.id,
-                });
+                void setProfileDomainPref(resumeId, resumePath, currentDomain, c.id).catch(() => {});
               },
-              onPin: (candidateId) =>
-                chrome.runtime.sendMessage({ type: 'SET_PROFILE_PIN', resumePath, candidateId }),
-              onDelete: (candidateId) =>
-                chrome.runtime.sendMessage({ type: 'DELETE_PROFILE_CANDIDATE', resumePath, candidateId }),
+              onPin: (candidateId) => setProfilePin(resumeId, resumePath, candidateId),
+              onDelete: (candidateId) => deleteProfileCandidate(resumeId, resumePath, candidateId),
               manageAllHash: '#basic',
             });
           }
@@ -285,30 +211,18 @@ export default defineContentScript({
 
         return result;
       } catch {
-        // Any unexpected throw from the cascade engine, adapter, or messaging
-        // layer must not crash the content script; a benign empty result keeps
-        // the toolbar usable.
         return empty;
+      } finally {
+        setTimeout(() => { programmaticFill = false; }, 120);
       }
     }
 
-    // ── Save-mode handlers ──────────────────────────────────────────────────
     async function handleSaveDraft(): Promise<{ ok: boolean; msg: string }> {
       const { fields, skipped } = serializeFields(document, { skipSensitive });
       try {
-        const res = await chrome.runtime.sendMessage({
-          type: 'SAVE_DRAFT',
-          url: normalizeUrlForDraft(window.location.href),
-          fields,
-        });
-        if (!res?.ok) return { ok: false, msg: t('capture.toast.storageFull') };
-        // Invalidate the badge so the next refresh pulls the fresh snapshot
-        // (field count, timestamp, button targets). Without this, a user who
-        // saves a second draft on the same URL still sees the prior badge.
-        badge?.unmount();
-        badge = null;
-        badgeUrl = null;
-        refreshDraftBadge().catch(() => { /* ignore */ });
+        const url = normalizeUrlForDraft(window.location.href);
+        await saveDraft(url, fields);
+        currentDraft = { url, savedAt: Date.now(), fields };
         const msg = skipped > 0
           ? t('capture.toast.draft.partial', { n: fields.length, m: skipped })
           : t('capture.toast.draft.saved', { n: fields.length });
@@ -325,13 +239,8 @@ export default defineContentScript({
       const items = await scanFields(document, adapter);
       const pairs = collectWriteBack(items);
       if (pairs.length === 0) return { ok: false, msg: t('capture.toast.nothingToWriteBack') };
-      const res = await chrome.runtime.sendMessage({
-        type: 'WRITE_BACK_TO_RESUME',
-        resumeId: id,
-        pairs,
-        sourceUrl: window.location.href,
-      });
-      if (res?.ok) {
+      const res = await writeBackToResume(id, pairs, window.location.href);
+      if (res.ok) {
         return {
           ok: true,
           msg: t('capture.toast.writeback.done', { n: res.data.updated, name: res.data.name }),
@@ -339,114 +248,126 @@ export default defineContentScript({
       }
       return {
         ok: false,
-        msg: t(res?.error === 'resume not found' ? 'capture.toast.noActiveResume' : 'popup.save.error'),
+        msg: t(res.error === 'resume not found' ? 'capture.toast.noActiveResume' : 'popup.save.error'),
       };
     }
 
     async function handleSaveMemory(): Promise<{ ok: boolean; msg: string }> {
       const { fields } = serializeFields(document, { skipSensitive });
       try {
-        const res = await chrome.runtime.sendMessage({
-          type: 'SAVE_PAGE_MEMORY',
-          url: normalizeUrlForMemory(window.location.href),
-          fields,
-        });
-        if (!res?.ok) return { ok: false, msg: t('capture.toast.storageFull') };
+        const url = normalizeUrlForMemory(window.location.href);
+        await savePageMemory(url, fields);
+        await saveFormEntries(fields, url);
         return { ok: true, msg: t('capture.toast.memory.saved', { n: fields.length }) };
       } catch {
         return { ok: false, msg: t('capture.toast.storageFull') };
       }
     }
 
-    function savePosition(pos: { x: number; y: number }) {
-      chrome.runtime
-        .sendMessage({ type: 'SAVE_TOOLBAR_POSITION', position: pos })
-        .catch(() => { /* ignore */ });
+    async function handleRememberPage(): Promise<RememberResult> {
+      const { fields } = serializeFields(document, { skipSensitive });
+      try {
+        const memUrl = normalizeUrlForMemory(window.location.href);
+        await savePageMemory(memUrl, fields);
+        await saveFormEntries(fields, memUrl);
+
+        if (fields.length > 0) {
+          const draftUrl = normalizeUrlForDraft(window.location.href);
+          saveDraft(draftUrl, fields).catch(() => { /* best effort draft checkpoint */ });
+          currentDraft = { url: draftUrl, savedAt: Date.now(), fields };
+        }
+
+        pageDirty = false;
+        toolbar?.setDirty(false);
+
+        let canSyncProfile = false;
+        if (hasActive || (await fetchActiveResume())) {
+          const adapter = findAdapter(window.location.href);
+          const scanned = await scanFields(document, adapter);
+          canSyncProfile = collectWriteBack(scanned).length > 0;
+        }
+        return {
+          ok: true,
+          msg: t('capture.toast.memory.saved', { n: fields.length }),
+          canSyncProfile,
+        };
+      } catch {
+        return { ok: false, msg: t('capture.toast.storageFull') };
+      }
     }
 
-    // ── Mount state (lazy) ──────────────────────────────────────────────────
-    // Declared ahead of the opt-in gate below because the gate may call
-    // refreshDraftBadge() (which reads/writes this state) before it mounts
-    // anything.
+    async function restoreDraftInternal(alsoFill: boolean): Promise<{ filled: number; total: number }> {
+      const url = normalizeUrlForDraft(window.location.href);
+      let snapshot = currentDraft && currentDraft.url === url ? currentDraft : null;
+      if (!snapshot) {
+        snapshot = await getDraft(url).catch(() => null);
+      }
+      if (!snapshot) return { filled: 0, total: 0 };
+      programmaticFill = true;
+      try {
+        const { restored, missing, elements } = restoreFields(document, snapshot.fields);
+        paintDraftHighlights(elements);
+        if (alsoFill) {
+          await handleFill();
+        }
+        return { filled: restored, total: restored + missing };
+      } finally {
+        setTimeout(() => { programmaticFill = false; }, 120);
+      }
+    }
+
+    async function deleteCurrentDraft(): Promise<void> {
+      const url = normalizeUrlForDraft(window.location.href);
+      await deleteDraft(url).catch(() => {});
+      currentDraft = null;
+      toolbar?.setDraftCount(null);
+    }
+
+    function savePosition(pos: { x: number; y: number }) {
+      updateSettings({ toolbarPosition: pos }).catch(() => { /* ignore */ });
+    }
+
     let mounted = false;
-    let toolbar: { unmount: () => void } | null = null;
-    let badge: { unmount: () => void } | null = null;
-    let badgeUrl: string | null = null;
+    let toolbar: MountedToolbar | null = null;
     let cleanupObservers: (() => void) | null = null;
     let mountedPickers: MountedCandidatePicker[] = [];
     let promptedDomainPrefs: Set<string> = new Set();
-
-    // Monotonically increasing token: if a newer refreshDraftBadge started
-    // while this one was mid-await, abandon our work. Prevents two rapid
-    // save-drafts from leaking the first in-flight mount.
-    let badgeRefreshToken = 0;
-
-    // Same pattern for ensureMounted(): if a teardown (or a teardown
-    // followed by a fresh mount) runs while mountToolbar() is mid-await, the
-    // stale call must not resurrect a toolbar the code believes is gone —
-    // or, worse, overwrite a newer one. Bumped on every teardown path.
     let toolbarMountToken = 0;
 
-    // ── Shared teardown ─────────────────────────────────────────────────────
-    // Every caller tears the same thing down and never the draft badge: hiding
-    // the toolbar for a page, or for a whole site, is a statement about the
-    // product's UI, not about the draft the user left here themselves. The
-    // badge comes down when the user dismisses or deletes it, or when
-    // refreshDraftBadge() replaces it.
     function teardownToolbar(): void {
-      // Must run first: the observer installed by ensureMounted() calls real
-      // autofill on DOM mutations, so leaving it alive after a teardown is a
-      // silent-autofill bug.
       cleanupObservers?.();
       cleanupObservers = null;
       toolbar?.unmount();
       toolbar = null;
       mounted = false;
-      // Abandons any in-flight ensureMounted() so it cannot resurrect a
-      // toolbar this teardown just tore down.
       ++toolbarMountToken;
     }
 
-    // ── Opt-in gate ─────────────────────────────────────────────────────────
-    // The content script runs on every http(s) page so TRIGGER_FILL and
-    // TOGGLE_TOOLBAR can always reach us, but it stays invisible unless the
-    // page actually asks for resume information — or the user says otherwise.
-    // Precedence lives in resolveVisibility(); see lib/engine/visibility.ts.
     const hostname = safeHostname(window.location.href);
-    // Mutable: these model the currently effective settings for this page.
-    // The storage listener below keeps them in sync, so a settings change in
-    // another tab is reflected the next time runGate() runs or the badge
-    // condition is evaluated — not just at this initial page load.
     let triggerMode = settings?.triggerMode ?? 'auto';
     let currentOverride = resolveSiteOverride(hostname, settings?.siteOverrides ?? {});
 
-    /**
-     * Evaluate the gate for the page as it stands right now. Fires the two
-     * storage lookups first and runs the probe while they are in flight — the
-     * probe is synchronous main-thread work, so it costs nothing extra inside
-     * a window we were going to spend on IPC anyway.
-     */
-    async function runGate(): Promise<{ show: boolean; hasDraft: boolean; reason: VisibilityReason }> {
+    async function runGate(): Promise<{
+      show: boolean;
+      hasDraft: boolean;
+      draftCount: number;
+      fieldCount: number;
+      reason: VisibilityReason;
+    }> {
+      const url = normalizeUrlForDraft(window.location.href);
       const pending = Promise.all([
-        chrome.runtime.sendMessage({
-          type: 'GET_DRAFT',
-          url: normalizeUrlForDraft(window.location.href),
-        }),
-        chrome.runtime.sendMessage({ type: 'HAS_PROFILE_DATA' }),
-        chrome.runtime.sendMessage({
-          type: 'GET_PAGE_MEMORY',
-          url: normalizeUrlForMemory(window.location.href),
-        }),
-      ]).catch(() => [null, null, null] as const);
+        getDraft(url),
+        resolveActiveResume(),
+        getPageMemory(normalizeUrlForMemory(window.location.href)),
+      ]).catch(() => [null, null, []] as const);
 
       const resumeFieldCount = probeResumeFields(document);
 
-      const [draftRes, profileRes, memRes] = await pending;
-      const hasDraft = !!(draftRes?.ok && draftRes.data);
-      const hasMemory = !!(memRes?.ok && (memRes.data as PageMemoryEntry[])?.length);
-      // A failed lookup must not silence the toolbar for someone whose profile
-      // is fine, so an unusable reply is treated as "has data".
-      const profileHasData = profileRes?.ok ? profileRes.data !== false : true;
+      const [snapshot, activeResume, memEntries] = await pending;
+      currentDraft = snapshot;
+      const hasDraft = !!snapshot;
+      const hasMemory = memEntries.length > 0;
+      const profileHasData = activeResume ? countFields(activeResume).filled > 0 : false;
       const gateInput = {
         override: currentOverride,
         triggerMode,
@@ -458,36 +379,35 @@ export default defineContentScript({
 
       return {
         show: resolveVisibility(gateInput),
-        // The same decision, kept so the popup can say *why* this page got no
-        // toolbar instead of recomputing the precedence over there.
         reason: visibilityReason(gateInput),
         hasDraft,
+        draftCount: snapshot?.fields.length ?? 0,
+        fieldCount: resumeFieldCount,
       };
     }
 
-    // A page can start with no form at all and grow one only once the user
-    // clicks an "edit" affordance — the 猎聘 / 智联 / BOSS resume pages all
-    // render read-only until you do, so at load time they expose zero inputs.
-    // This check used to `return` outright, which also skipped registering the
-    // message listeners further down and left the extension unreachable by
-    // keyboard command or popup on exactly those pages. It now gates only the
-    // auto-show work; everything summonable stays wired up regardless.
-    const pageHasForm = countFormElements() > 3;
+    async function syncDraftToCapsule(): Promise<void> {
+      const url = normalizeUrlForDraft(window.location.href);
+      try {
+        const snapshot = await getDraft(url);
+        currentDraft = snapshot;
+        if (snapshot) {
+          if (!mounted) {
+            await ensureMounted(snapshot.fields.length);
+          } else {
+            toolbar?.setDraftCount(snapshot.fields.length);
+          }
+        } else {
+          toolbar?.setDraftCount(null);
+        }
+      } catch { /* ignore */ }
+    }
 
-    // A page with no form to speak of has already been answered by the gate's
-    // own first clause; the reason only has to be honest about that.
+    const pageHasForm = countFormElements() > 3;
     const gate = pageHasForm
       ? await runGate()
-      : { show: false, hasDraft: false, reason: 'few-fields' as VisibilityReason };
-    const shouldAutoShow = gate.show;
-
-    // The draft badge is not governed by resolveVisibility, and not governed by
-    // a site rule either. A draft is the user's own half-finished application
-    // coming back to find them; "stop showing me here" is about the product's
-    // toolbar, and swallowing the badge with it loses work silently.
-    if (gate.hasDraft) {
-      await refreshDraftBadge();
-    }
+      : { show: false, hasDraft: false, draftCount: 0, fieldCount: 0, reason: 'few-fields' as VisibilityReason };
+    const shouldAutoShow = gate.show || gate.hasDraft;
 
     const storageListener = (
       changes: Record<string, chrome.storage.StorageChange>,
@@ -498,161 +418,95 @@ export default defineContentScript({
         fetchActiveResume().catch(() => { /* ignore */ });
       }
       if ('formpilot:settings' in changes) {
-        const next = changes['formpilot:settings'].newValue as Partial<Settings> | undefined;
-        // Sync the effective-settings bindings before anything below (this
-        // branch's own checks, or a later runGate()) reads them — otherwise
-        // runGate() would keep evaluating resolveVisibility() against the
-        // page-load snapshot forever, and the auto-mode re-probe below would
-        // be permanently dead once triggerMode started out as 'manual'.
-        currentOverride = resolveSiteOverride(hostname, next?.siteOverrides ?? {});
-        triggerMode = next?.triggerMode ?? 'auto';
-        skipSensitive = next?.skipSensitive ?? true;
+        const next = normalizeSettings(changes['formpilot:settings'].newValue);
+        currentOverride = resolveSiteOverride(hostname, next.siteOverrides);
+        triggerMode = next.triggerMode;
+        skipSensitive = next.skipSensitive;
 
-        // 'never' wins regardless of mount state. The badge has a lifecycle
-        // independent of `mounted` — and it is deliberately outside this rule,
-        // so a site mute never takes the user's own saved draft with it.
-        if (currentOverride === 'never') {
+        if (currentOverride === 'never' && !currentDraft) {
           teardownToolbar();
           return;
         }
-
-        // Only 'never' tears down a live toolbar. Switching auto → manual
-        // takes effect from the next page load: yanking a toolbar out from
-        // under someone mid-fill is worse than one page of inconsistency.
         if (mounted) return;
-
         if (currentOverride === 'always') {
-          ensureMounted().catch(() => { /* ignore */ });
-          // Unconditional and idempotent (guarded by its own
-          // `url === badgeUrl && badge` check) — simpler than a second
-          // draft lookup just to decide whether to call it.
-          refreshDraftBadge().catch(() => { /* ignore */ });
+          ensureMounted(currentDraft?.fields.length ?? null).catch(() => { /* ignore */ });
           return;
         }
         if (triggerMode === 'auto') {
-          // Re-probe: the page may well qualify now that manual mode is off.
-          // Reuse the hasDraft runGate() already computed instead of a
-          // second lookup, so a draft saved in another tab shows up here
-          // too instead of waiting for a reload.
           runGate()
             .then(async (g) => {
-              if (!g.show) return;
-              await ensureMounted();
-              if (g.hasDraft) await refreshDraftBadge();
+              if (!g.show && !g.hasDraft) return;
+              await ensureMounted(g.hasDraft ? g.draftCount : null);
             })
             .catch(() => { /* ignore */ });
         }
       }
     };
 
-    async function refreshDraftBadge(): Promise<void> {
-      const myToken = ++badgeRefreshToken;
-      const url = normalizeUrlForDraft(window.location.href);
-      if (url === badgeUrl && badge) return;
-      badge?.unmount();
-      badge = null;
-      badgeUrl = url;
-      try {
-        const res = await chrome.runtime.sendMessage({ type: 'GET_DRAFT', url });
-        if (myToken !== badgeRefreshToken) return;
-        const snapshot = res?.ok ? (res.data as DraftSnapshot | null) : null;
-        if (!snapshot) return;
-        const newBadge = await mountDraftBadge({
-          ctx,
-          snapshot,
-          onRestore: async () => {
-            const { restored, missing, elements } = restoreFields(document, snapshot.fields);
-            paintDraftHighlights(elements);
-            return { filled: restored, total: restored + missing };
-          },
-          onRestoreAndFill: async () => {
-            const { restored, missing, elements } = restoreFields(document, snapshot.fields);
-            paintDraftHighlights(elements);
-            await handleFill();
-            return { filled: restored, total: restored + missing };
-          },
-          onIgnore: () => { badge?.unmount(); badge = null; },
-          onDelete: async () => {
-            await chrome.runtime.sendMessage({ type: 'DELETE_DRAFT', url });
-            badge?.unmount();
-            badge = null;
-          },
-        });
-        if (myToken !== badgeRefreshToken) {
-          newBadge.unmount();
-          return;
-        }
-        // If a previous in-flight mount somehow still set `badge`, unmount it
-        // before replacing — defense beyond the token check. Read through an
-        // explicitly typed alias: the `badge = null` above narrows it to null
-        // for the rest of this body, and control-flow analysis cannot see that
-        // another invocation may have assigned it across the await.
-        (badge as typeof newBadge | null)?.unmount();
-        badge = newBadge;
-      } catch { /* ignore */ }
-    }
+    const onUserFormEdit = (e: Event) => {
+      if (programmaticFill || !e.isTrusted) return;
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (!target.matches(FORM_SELECTOR)) return;
+      pageDirty = true;
+      toolbar?.setDirty(true);
+      clearTimeout(autoDraftTimer);
+      autoDraftTimer = setTimeout(() => {
+        const { fields } = serializeFields(document, { skipSensitive });
+        if (fields.length === 0) return;
+        const url = normalizeUrlForDraft(window.location.href);
+        saveDraft(url, fields)
+          .then(() => { currentDraft = { url, savedAt: Date.now(), fields }; })
+          .catch(() => { /* ignore */ });
+      }, 1500);
+    };
+    document.addEventListener('input', onUserFormEdit, true);
+    document.addEventListener('change', onUserFormEdit, true);
 
-    async function ensureMounted(): Promise<void> {
-      if (mounted) return;
+    async function ensureMounted(initialDraftCount: number | null = currentDraft?.fields.length ?? null): Promise<void> {
+      if (mounted) {
+        if (initialDraftCount !== null) toolbar?.setDraftCount(initialDraftCount);
+        return;
+      }
       mounted = true;
       const myToken = ++toolbarMountToken;
-      await fetchActiveResume(); // prime hasActive for the save menu
+      await Promise.all([fetchActiveResume(), ensureLocale()]);
       const newToolbar = await mountToolbar({
         ctx,
         initialPosition,
+        initialDraftCount,
         onPositionSave: savePosition,
         onFill: handleFill,
-        onSaveDraft: handleSaveDraft,
-        onWriteBack: handleWriteBack,
-        onSaveMemory: handleSaveMemory,
-        getHasActiveResume: () => hasActive,
+        onRestoreDraft: () => restoreDraftInternal(true),
+        onRestoreDraftOnly: () => restoreDraftInternal(false),
+        onDeleteDraft: deleteCurrentDraft,
+        onRemember: handleRememberPage,
+        onSyncProfile: () => handleWriteBack(),
         onHidePage: () => {
           teardownToolbar();
         },
         onNeverSite: () => {
-          chrome.runtime
-            .sendMessage({ type: 'SET_SITE_OVERRIDE', domain: hostname, value: 'never' })
-            .catch(() => { /* ignore */ });
-          // The badge stays: this click mutes the product, not the draft the
-          // user left here themselves.
+          setSiteOverride(hostname, 'never').catch(() => { /* ignore */ });
           teardownToolbar();
         },
       });
-      // A teardown (or a teardown followed by a fresh ensureMounted()) may
-      // have run while mountToolbar() was mid-await. `!mounted` catches a
-      // plain teardown; the token catches a teardown followed by a newer
-      // mount, which would otherwise let this stale call overwrite it.
       if (myToken !== toolbarMountToken || !mounted) {
         newToolbar.unmount();
         return;
       }
       toolbar = newToolbar;
-      // Drop the gate-mode observer (if any) before installing the
-      // fill-oriented one, so a page never runs both.
+      if (pageDirty) toolbar.setDirty(true);
       cleanupObservers?.();
       cleanupObservers = observeFormChanges(ctx, handleFill, () => {
-        refreshDraftBadge().catch(() => { /* ignore */ });
+        pageDirty = false;
+        toolbar?.setDirty(false);
+        toolbar?.setFillResult(null);
+        syncDraftToCapsule().catch(() => { /* ignore */ });
       });
     }
 
-    // Always subscribe to storage changes — even when we haven't mounted —
-    // so flipping a site override to 'always' (or turning off manual mode)
-    // mounts the toolbar live, and resume create/delete keeps hasActive fresh.
     chrome.storage.onChanged.addListener(storageListener);
 
-    /**
-     * Watch for a form that only appears after the user acts.
-     *
-     * Read-only resume pages render their fields when an "edit" control is
-     * clicked, so at load there is nothing to gate on. A MutationObserver would
-     * catch it, but running one on every formless page in the browser is a poor
-     * trade — a click listener costs nothing until the user actually clicks,
-     * and "user clicked something" is precisely the signal that precedes the
-     * form appearing.
-     *
-     * Bounded: stops after the first successful mount, and after 15 fruitless
-     * re-checks so a click-heavy page cannot keep re-probing forever.
-     */
     function watchForLateForm(): () => void {
       let timer: ReturnType<typeof setTimeout> | undefined;
       let attempts = 0;
@@ -664,8 +518,7 @@ export default defineContentScript({
           attempts += 1;
           runGate()
             .then((g) => {
-              if (g.hasDraft) refreshDraftBadge().catch(() => {});
-              if (g.show) return ensureMounted();
+              if (g.show || g.hasDraft) return ensureMounted(g.hasDraft ? g.draftCount : null);
             })
             .catch(() => { /* ignore */ });
         }, 600);
@@ -679,31 +532,22 @@ export default defineContentScript({
 
     let cleanupLateFormWatcher: (() => void) | null = null;
 
-    // Re-probing is not the same decision as showing. `runGate()` already
-    // applies resolveVisibility(), so a manual mode or a site mute keeps the
-    // toolbar off from here on — what the watchers also do is find a draft
-    // badge for a page whose form only appeared after load, and the 猎聘 / 智联
-    // / BOSS class the gate above calls common is exactly that page. Gating the
-    // watchers by mode hid the user's own saved draft, which no mode was asked
-    // to swallow.
     if (shouldAutoShow) {
-      await ensureMounted();
+      await ensureMounted(gate.hasDraft ? gate.draftCount : null);
     } else if (pageHasForm) {
-      // Not showing yet, but this may be an SPA that navigates into a real
-      // application form without a reload. Watch for that and re-run the gate.
-      // Once mounted, ensureMounted() swaps in the fill-oriented observer.
       cleanupObservers = observeFormChanges(
         ctx,
         () => {
           runGate()
-            .then((g) => { if (g.show) return ensureMounted(); })
+            .then((g) => {
+              if (g.show || g.hasDraft) return ensureMounted(g.hasDraft ? g.draftCount : null);
+            })
             .catch(() => { /* ignore */ });
         },
         () => {
           runGate()
             .then((g) => {
-              if (g.hasDraft) refreshDraftBadge().catch(() => {});
-              if (g.show) return ensureMounted();
+              if (g.show || g.hasDraft) return ensureMounted(g.hasDraft ? g.draftCount : null);
             })
             .catch(() => { /* ignore */ });
         },
@@ -713,19 +557,34 @@ export default defineContentScript({
       cleanupLateFormWatcher = watchForLateForm();
     }
 
-    // ── TRIGGER_FILL listener — always on (even before mount) ──────────────
     const messageListener = (
-      message: { type?: string; save?: 'draft' | 'writeback' | 'memory'; url?: string; resumeId?: string },
+      message: {
+        type?: string;
+        save?: 'draft' | 'writeback' | 'memory' | 'smart';
+        url?: string;
+        resumeId?: string;
+        alsoFill?: boolean;
+        index?: number;
+      },
       _sender: chrome.runtime.MessageSender,
       sendResponse: (response: unknown) => void,
     ): true | void => {
       if (message?.type === 'TRIGGER_FILL') {
         (async () => {
-          // Lazy-mount so the user can use the save menu after a popup fill.
           await ensureMounted();
           const result = await handleFill();
-          // `items` carries live Element references, which do not survive
-          // serialization — send only the counts the popup actually renders.
+          toolbar?.setFillResult(result);
+          const attentionItems = result.items
+            .map((item, idx) => ({ item, idx }))
+            .filter(({ item }) => item.status === 'uncertain' || item.status === 'empty')
+            .slice(0, 6)
+            .map(({ item, idx }) => ({
+              index: idx,
+              label: item.label || item.resumePath || '',
+              status: item.status as 'uncertain' | 'empty',
+              resumePath: item.resumePath || '',
+              canLocate: Boolean(item.element),
+            }));
           sendResponse({
             ok: true,
             data: {
@@ -733,15 +592,37 @@ export default defineContentScript({
               uncertain: result.uncertain,
               empty: result.empty,
               unrecognized: result.unrecognized,
+              attentionItems,
             },
           });
         })().catch(() => sendResponse({ ok: false }));
         return true;
       }
+      if (message?.type === 'LOCATE_FIELD') {
+        const idx = message.index;
+        const el = typeof idx === 'number' ? lastFillResult?.items[idx]?.element : undefined;
+        if (el) {
+          if (typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          const focusable = el as HTMLElement;
+          if (typeof focusable.focus === 'function') {
+            focusable.focus({ preventScroll: true });
+          }
+          sendResponse({ ok: true });
+        } else {
+          sendResponse({ ok: false });
+        }
+        return true;
+      }
       if (message?.type === 'TRIGGER_SAVE') {
-        // Same three actions as the toolbar's 💾 menu, reachable from the popup
-        // so they do not require the toolbar to be on screen.
         (async () => {
+          await ensureLocale();
+          if (message.save === 'smart') {
+            const res = await handleRememberPage();
+            sendResponse(res);
+            return;
+          }
           const run =
             message.save === 'draft' ? handleSaveDraft
             : message.save === 'writeback' ? () => handleWriteBack(message.resumeId)
@@ -754,34 +635,38 @@ export default defineContentScript({
         return true;
       }
       if (message?.type === 'TRIGGER_RESTORE_DRAFT') {
-        // The saved-pages list offers this door now. The badge is not the only
-        // way back into a draft, and it is not the one that waits.
         (async () => {
+          await ensureLocale();
           const url = normalizeUrlForDraft(window.location.href);
-          if (message.url !== url) return { ok: false };
-          const res = await chrome.runtime.sendMessage({ type: 'GET_DRAFT', url });
-          const snapshot = res?.ok ? (res.data as DraftSnapshot | null) : null;
+          if (message.url && message.url !== url) return { ok: false };
+          const snapshot = await getDraft(url);
           if (!snapshot) return { ok: false, msg: t('savedPages.drafts.empty') };
-          // Mount first: the restored values are only half the story, and the
-          // toolbar is where the user continues from here.
-          await ensureMounted();
-          const { restored, missing, elements } = restoreFields(document, snapshot.fields);
-          paintDraftHighlights(elements);
-          return { ok: true, msg: restoredMessage(t, restored, restored + missing) };
+          currentDraft = snapshot;
+          await ensureMounted(null);
+          const { filled, total } = await restoreDraftInternal(message.alsoFill ?? false);
+          toolbar?.setDraftCount(null);
+          return { ok: true, msg: restoredMessage(t, filled, total) };
         })().then((r) => sendResponse(r)).catch(() => sendResponse({ ok: false }));
         return true;
       }
       if (message?.type === 'GET_VISIBILITY') {
-        // The popup is explaining a page it cannot see. Handing over the clause
-        // the gate already evaluated keeps one precedence instead of two.
         runGate()
-          .then((g) => sendResponse({ ok: true, data: { reason: g.reason } }))
+          .then((g) =>
+            sendResponse({
+              ok: true,
+              data: {
+                reason: g.reason,
+                fieldCount: g.fieldCount,
+                hasDraft: g.hasDraft,
+                draftCount: g.draftCount,
+                isDirty: pageDirty,
+              },
+            }),
+          )
           .catch(() => sendResponse({ ok: false }));
         return true;
       }
       if (message?.type === 'TOGGLE_TOOLBAR') {
-        // Summoning shows the controls; it does not fill. Filling stays an
-        // explicit click, which also makes the command safe to press twice.
         if (mounted) {
           teardownToolbar();
         } else {
@@ -794,10 +679,12 @@ export default defineContentScript({
     chrome.runtime.onMessage.addListener(messageListener);
 
     ctx.onInvalidated(() => {
+      clearTimeout(autoDraftTimer);
+      document.removeEventListener('input', onUserFormEdit, true);
+      document.removeEventListener('change', onUserFormEdit, true);
       cleanupObservers?.();
       cleanupLateFormWatcher?.();
       toolbar?.unmount();
-      badge?.unmount();
       for (const p of mountedPickers) { try { p.unmount(); } catch { /* ignore */ } }
       mountedPickers = [];
       chrome.storage.onChanged.removeListener(storageListener);
@@ -806,13 +693,6 @@ export default defineContentScript({
   },
 });
 
-// ─── Field Highlights ────────────────────────────────────────────────────────
-
-/**
- * Set box-shadow with !important so host-page styles (many job sites use
- * `input { box-shadow: ... !important }` for focus/error states) don't
- * override our status highlights.
- */
 function setImportantShadow(el: HTMLElement, shadow: string): void {
   if (shadow) {
     el.style.setProperty('box-shadow', shadow, 'important');
@@ -821,19 +701,6 @@ function setImportantShadow(el: HTMLElement, shadow: string): void {
   }
 }
 
-/**
- * Paint the four states onto the page's own fields.
- *
- * Colour is the *state* and nothing else — the same four values the result
- * bubble and the popup bar use, read from `STATUS_HEX`. Where a value came
- * from (profile, this page's memory, a cross-site answer) is carried as
- * `data-formpilot-source` instead: it used to be purple and pink rings, which
- * made two extra states that no surface names and no legend explains.
- *
- * `unrecognized` gets no ring at all. Those are the search box, the captcha and
- * the consent checkbox — inputs that were never ours — and drawing them in the
- * danger colour made an ordinary page look like it had failed.
- */
 function applyFieldHighlights(result: FillResult): void {
   const shadowFor = (status: FillStatus): string =>
     status === 'unrecognized' ? '' : `0 0 0 2px ${STATUS_HEX[status]}`;
@@ -853,8 +720,6 @@ function applyFieldHighlights(result: FillResult): void {
 }
 
 function paintDraftHighlights(elements: HTMLElement[]): void {
-  // A restored answer is filled — its colour says the state, the source goes in
-  // an attribute. The cyan ring was a fifth state nothing else names.
   for (const el of elements) {
     setImportantShadow(el, `0 0 0 2px ${STATUS_HEX.filled}`);
     el.setAttribute('data-formpilot-status', 'filled');
@@ -862,23 +727,34 @@ function paintDraftHighlights(elements: HTMLElement[]): void {
   }
 }
 
-// ─── Form Change Observer ────────────────────────────────────────────────────
-
 function observeFormChanges(
-  ctx: InstanceType<typeof ContentScriptContext>,
+  _ctx: InstanceType<typeof ContentScriptContext>,
   onFormChange: () => void,
   onUrlChange?: (newUrl: string) => void,
   opts?: { maxFormChangeFires?: number },
 ): () => void {
   let lastUrl = window.location.href;
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
-  // Bounded because an unmounted gate re-probes on every fire. A page that
-  // churns its DOM forever must not keep us probing forever. Reset on URL
-  // change, which is the reliable SPA signal.
   const maxFires = opts?.maxFormChangeFires ?? Infinity;
   let fires = 0;
 
+  const checkUrlChange = () => {
+    const currentUrl = window.location.href;
+    if (currentUrl === lastUrl) return;
+    lastUrl = currentUrl;
+    fires = 0;
+    const highlighted = document.querySelectorAll<HTMLElement>('[data-formpilot-status]');
+    for (const el of highlighted) {
+      el.style.removeProperty('box-shadow');
+      el.removeAttribute('data-formpilot-status');
+    }
+    onUrlChange?.(currentUrl);
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => onFormChange(), 400);
+  };
+
   const mutationObserver = new MutationObserver((mutations) => {
+    checkUrlChange();
     if (fires >= maxFires) return;
     const hasNewFormElements = mutations.some((m) =>
       Array.from(m.addedNodes).some(
@@ -892,38 +768,24 @@ function observeFormChanges(
       debounceTimer = setTimeout(() => {
         fires += 1;
         onFormChange();
-      }, 800);
+      }, 400);
     }
   });
 
-  mutationObserver.observe(document.body, {
-    childList: true,
-    subtree: true,
-  });
+  if (document.body) {
+    mutationObserver.observe(document.body, { childList: true, subtree: true });
+  }
 
-  const intervalId = ctx.setInterval(() => {
-    const currentUrl = window.location.href;
-    if (currentUrl !== lastUrl) {
-      lastUrl = currentUrl;
-      fires = 0;
-      const highlighted = document.querySelectorAll<HTMLElement>(
-        '[data-formpilot-status]',
-      );
-      for (const el of highlighted) {
-        el.style.removeProperty('box-shadow');
-        el.removeAttribute('data-formpilot-status');
-      }
-      onUrlChange?.(currentUrl);
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        onFormChange();
-      }, 800);
-    }
-  }, 1000);
+  window.addEventListener('popstate', checkUrlChange);
+  window.addEventListener('hashchange', checkUrlChange);
+  const nav = (window as unknown as { navigation?: EventTarget }).navigation;
+  nav?.addEventListener('navigatesuccess', checkUrlChange);
 
   return () => {
     mutationObserver.disconnect();
     clearTimeout(debounceTimer);
-    clearInterval(intervalId);
+    window.removeEventListener('popstate', checkUrlChange);
+    window.removeEventListener('hashchange', checkUrlChange);
+    nav?.removeEventListener('navigatesuccess', checkUrlChange);
   };
 }

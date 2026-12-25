@@ -6,8 +6,7 @@ import { matchCustomField } from './heuristic/custom-match';
 import { runMemoryPhase } from '@/lib/capture/memory-phase';
 import { runFormPhase } from '@/lib/capture/form-phase';
 import type { PageMemoryEntry } from '@/lib/capture/types';
-import type { FormEntry } from '@/lib/storage/form-store';
-import type { FieldDomainPrefs } from '@/lib/storage/domain-prefs-store';
+import type { FormEntry, FieldDomainPrefs } from '@/lib/storage/candidate-store';
 import { resolveCandidate } from '@/lib/capture/candidate';
 import { isPresent, renderPresent } from '@/lib/present-date';
 
@@ -128,7 +127,7 @@ export async function orchestrateFill(
     if (s.status === 'unrecognized' || !s.resumePath) {
       // A user-defined key is explicit profile data, so it gets a chance after
       // the standard matcher and before page memory / cross-site answers.
-      const custom = matchCustomField(s.element, resume.custom, skipSensitive);
+      const custom = matchCustomField(s.element, resume.custom, skipSensitive, s.signals);
       if (custom) {
         let customFilled = false;
         try {
