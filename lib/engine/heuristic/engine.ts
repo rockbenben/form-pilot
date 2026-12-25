@@ -1,5 +1,5 @@
 import type { FieldMapping } from '@/lib/engine/adapters/types';
-import { indexDocument, type DocumentIndex } from '@/lib/engine/doc-index';
+import { indexDocument, isCustomSelectSelection, type DocumentIndex } from '@/lib/engine/doc-index';
 import { extractSignals, type ElementSignals } from './signals';
 import { PATTERNS } from './patterns';
 
@@ -53,11 +53,12 @@ const CONTROL_WORDING_RE =
   /显示为|设为|是否|有无|保密|隐藏|屏蔽|不公开|仅对|公开范围|同意|已阅读|接收.*(通知|推送)|订阅|记住我|自动登录|^(本段|该段|此段|本条|该条|本经历|该经历)/;
 
 const SEARCH_BOX_RE = /^\s*搜索[^、，,]*[、，,]/;
+const AUX_SUBFIELD_RE = /月数|SalaryMonths|months?$/i;
 
 const DATE_GROUP: Array<[RegExp, string]> = [
   [/在职时间|任职时间|任职期间|工作起止/, 'work'],
-  [/项目时间|项目起止/, 'projects'],
-  [/在校时间|就读时间|教育时间|学习时间/, 'education'],
+  [/项目时间|项目起止|项目开始时间/, 'projects'],
+  [/在校时间|就读时间|教育时间|学习时间|时间段/, 'education'],
 ];
 
 const RANGE_START = /入职时间|入学时间|开始时间|起始时间|开始日期|起始日期|选择开始|from/i;
@@ -78,11 +79,20 @@ function resolveDateRange(signals: ElementSignals): string | null {
     ?? (signals.title && (RANGE_END.test(signals.title) || RANGE_START.test(signals.title)) ? signals.title : null)
     ?? (signals.ariaLabel && (RANGE_END.test(signals.ariaLabel) || RANGE_START.test(signals.ariaLabel)) ? signals.ariaLabel : null);
 
-  if (!endText) return `${entity}.startDate`;
+  if (!endText) return `${entity}.${signals.afterRangeSep ? 'endDate' : 'startDate'}`;
   return `${entity}.${RANGE_END.test(endText) ? 'endDate' : 'startDate'}`;
 }
 
 export function matchFieldFromSignals(element: Element, signals: ElementSignals): FieldMapping | null {
+  // Resume schema has no boolean fields; checkboxes on job boards are privacy/scope
+  // toggles or per-tag chips (e.g. 至今 / 对该公司屏蔽 / 拥有技能: AIGC). Leave them
+  // unrecognized so heuristic fill never toggles them while draft/memory still works.
+  if (signals.inputType === 'checkbox') return null;
+
+  for (const v of [signals.idAttr, signals.nameAttr, signals.placeholder]) {
+    if (v && AUX_SUBFIELD_RE.test(v)) return null;
+  }
+
   for (const v of [signals.labelText, signals.ariaLabel, signals.title]) {
     if (v && (CONTROL_WORDING_RE.test(v) || SEARCH_BOX_RE.test(v))) return null;
   }
@@ -90,7 +100,7 @@ export function matchFieldFromSignals(element: Element, signals: ElementSignals)
   if (signals.placeholder && SEARCH_BOX_RE.test(signals.placeholder)) return null;
   if (
     signals.placeholder
-    && (signals.inputType === 'checkbox' || signals.inputType === 'radio')
+    && signals.inputType === 'radio'
     && CONTROL_WORDING_RE.test(signals.placeholder)
   ) return null;
 
@@ -168,7 +178,7 @@ export function scanForm(root: Element | Document): FieldMapping[] {
     if (el.tagName === 'INPUT') {
       const type = (el.getAttribute('type') ?? 'text').toLowerCase();
       if (SKIPPED_INPUT_TYPES.has(type)) continue;
-    } else if (el.tagName !== 'SELECT' && el.tagName !== 'TEXTAREA') {
+    } else if (el.tagName !== 'SELECT' && el.tagName !== 'TEXTAREA' && !isCustomSelectSelection(el)) {
       continue;
     }
     const signals = extractSignals(el, index);
@@ -191,7 +201,8 @@ const REHOME_ENTITIES = new Set(['work', 'projects', 'education']);
 
 function bareDateEndFromSignals(s: ElementSignals): 'startDate' | 'endDate' | null {
   const texts = [s.labelText, s.placeholder, s.ariaLabel, s.title].filter((v): v is string => !!v);
-  if (texts.some((t) => ENTITY_DATE_RE.test(t) || DATE_GROUP.some(([re]) => re.test(t)))) return null;
+  if (texts.some((t) => ENTITY_DATE_RE.test(t) || (DATE_GROUP.some(([re]) => re.test(t)) && !/^时间段$/.test(t)))) return null;
+  if (texts.some((t) => /^时间段$/.test(t))) return s.afterRangeSep ? 'endDate' : 'startDate';
   for (const t of texts) {
     if (BARE_RANGE_END.test(t)) return 'endDate';
     if (BARE_RANGE_START.test(t)) return 'startDate';

@@ -18,7 +18,7 @@ export interface ScannedItem {
   signals?: ElementSignals;
 }
 
-const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'reset', 'button', 'image']);
+const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'reset', 'button', 'image', 'file']);
 
 export async function scanFields(
   doc: Document,

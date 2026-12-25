@@ -1,7 +1,8 @@
 import type { PlatformAdapter, FillResult, FillResultItem } from './adapters/types';
 import type { Resume } from '@/lib/storage/types';
 import { scanFields } from './scanner';
-import { fillElement } from './heuristic/fillers';
+import { fillElement, type FillOptions } from './heuristic/fillers';
+import { parseSalaryRange, salaryBoundCandidates } from './heuristic/value-match';
 import { matchCustomField } from './heuristic/custom-match';
 import { runMemoryPhase } from '@/lib/capture/memory-phase';
 import { runFormPhase } from '@/lib/capture/form-phase';
@@ -121,6 +122,13 @@ export async function orchestrateFill(
   const prosePathsSeen = new Set<string>();
   const isProse = (path: string) => /\.description$/.test(path) || path === 'basic.summary';
 
+  // Count custom-select salary range controls so dual-select salary pickers
+  // (BOSS / 猎聘 / 智联 / 51job) receive lower bound, upper bound, and optional months.
+  const salarySelectCount = scanned.filter(
+    (s) => s.resumePath === 'jobPreference.salaryRange' && s.inputType === 'custom-select',
+  ).length;
+  let salarySelectIdx = 0;
+
   for (const s of scanned) {
     if ((s.element as HTMLElement).getAttribute?.('data-formpilot-restored') === 'draft') continue;
 
@@ -188,13 +196,33 @@ export async function orchestrateFill(
       if (prosePathsSeen.has(s.resumePath)) value = '';
       else prosePathsSeen.add(s.resumePath);
     }
+    let fillOpts: FillOptions = { resumePath: s.resumePath };
+    if (value && s.resumePath === 'jobPreference.salaryRange' && s.inputType === 'custom-select' && salarySelectCount >= 2) {
+      const parsed = parseSalaryRange(value);
+      const idx = salarySelectIdx++;
+      if (parsed) {
+        if (idx === 0) {
+          fillOpts = { resumePath: s.resumePath, candidates: salaryBoundCandidates(parsed.low, 'low') };
+        } else if (idx === 1) {
+          fillOpts = { resumePath: s.resumePath, candidates: salaryBoundCandidates(parsed.high, 'high') };
+        } else if (idx === 2 && parsed.months) {
+          fillOpts = {
+            resumePath: s.resumePath,
+            candidates: [`${parsed.months}月`, `${parsed.months}薪`, String(parsed.months)],
+          };
+        } else {
+          // Extra salary-months dropdown with no months stored in profile: skip cleanly.
+          value = '';
+        }
+      }
+    }
     let filled = false;
     if (value) {
       try {
         if (s.source === 'adapter' && adapter) {
           filled = await adapter.fill(s.element, value, s.inputType);
         } else {
-          filled = await fillElement(s.element, value, s.inputType);
+          filled = await fillElement(s.element, value, s.inputType, fillOpts);
         }
       } catch { filled = false; }
     }

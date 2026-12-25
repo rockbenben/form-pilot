@@ -27,6 +27,7 @@ export function collectWriteBack(items: ScannedItem[]): WriteBackPair[] {
 
 /** Paths whose values are stored as string[] in Resume — comma-split when writing. */
 const ARRAY_SCALAR_PATHS = new Set([
+  'education.honors',
   'skills.languages',
   'skills.tools',
   'skills.certificates',

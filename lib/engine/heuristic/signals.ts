@@ -1,6 +1,6 @@
 import type { InputType } from '@/lib/engine/adapters/types';
 import { findLabelText as captureFindLabelText } from '@/lib/capture/signature';
-import { findLabelTextIndexed, type DocumentIndex } from '@/lib/engine/doc-index';
+import { findLabelTextIndexed, isCustomSelectSelection, type DocumentIndex } from '@/lib/engine/doc-index';
 
 export interface ElementSignals {
   nameAttr: string | null;
@@ -11,6 +11,8 @@ export interface ElementSignals {
   title: string | null;
   surroundingText: string | null;
   inputType: InputType;
+  /** True when the input (or its immediate wrapper) directly follows a range separator like 「至」 or 「-」. */
+  afterRangeSep?: boolean;
 }
 
 export function detectInputType(el: Element): InputType {
@@ -22,7 +24,28 @@ export function detectInputType(el: Element): InputType {
     if (type === 'radio') return 'radio';
     if (type === 'checkbox') return 'checkbox';
     if (type === 'date' || type === 'datetime-local' || type === 'month') return 'date';
+    const isReadOnly = (el as HTMLInputElement).readOnly || el.getAttribute('aria-readonly') === 'true';
+    // Read-only JS datepicker inputs (Element UI / Ant Design / iView / BOSS)
+    // cannot take `.value` writes directly; route them to the datepicker filler.
+    if (
+      isReadOnly
+      && el.closest('.el-date-editor, .ant-picker, .ant-c-picker, .ivu-date-picker, .datepicker-wrap')
+    ) {
+      return 'date';
+    }
+    // Read-only ARIA comboboxes (Ant Design / iView select-only dropdowns),
+    // Element UI `.el-select`, and cascaders must be driven via custom-select.
+    if (
+      isReadOnly
+      && (
+        el.getAttribute('role') === 'combobox'
+        || !!el.closest('.el-select, .ui-cascader-selection, .el-cascader, .ant-cascader')
+      )
+    ) {
+      return 'custom-select';
+    }
   }
+  if (isCustomSelectSelection(el)) return 'custom-select';
   const ce = el.getAttribute('contenteditable');
   if (ce === 'true' || ce === '' || ce === 'plaintext-only') return 'contenteditable';
   if ((el as HTMLElement).isContentEditable) return 'contenteditable';
@@ -30,7 +53,27 @@ export function detectInputType(el: Element): InputType {
 }
 
 export function normaliseLabel(s: string): string {
-  return s.replace(/[\s*＊:：]+$/u, '').replace(/^[\s*＊]+/u, '').trim();
+  return s
+    .replace(/[（(]\s*(选填|可选|非必填|optional)\s*[）)]/giu, '')
+    .replace(/[\s*＊:：]+$/u, '')
+    .replace(/^[\s*＊]+/u, '')
+    .trim();
+}
+
+const RANGE_SEP_RE = /^(?:至|到|~|～|-|–|—|to)$/i;
+
+function isAfterRangeSeparator(el: Element): boolean {
+  let cur: Element | null = el;
+  for (let depth = 0; depth < 6 && cur; depth++) {
+    let sib: Node | null = cur.previousSibling;
+    while (sib) {
+      const txt = sib.textContent?.trim() ?? '';
+      if (txt) return RANGE_SEP_RE.test(txt);
+      sib = sib.previousSibling;
+    }
+    cur = cur.parentElement;
+  }
+  return false;
 }
 
 export function findSurroundingText(el: Element): string | null {
@@ -46,14 +89,20 @@ export function findSurroundingText(el: Element): string | null {
 export function extractSignals(el: Element, index?: DocumentIndex, rawLabel?: string): ElementSignals {
   const raw = rawLabel ?? (index ? findLabelTextIndexed(el, index) : captureFindLabelText(el));
   const norm = raw ? normaliseLabel(raw) : '';
+  const placeholder =
+    el.getAttribute('placeholder')
+    ?? (isCustomSelectSelection(el)
+      ? (el.querySelector('.ivu-select-placeholder, .ui-select-placeholder')?.textContent?.trim() || null)
+      : null);
   return {
     nameAttr: el.getAttribute('name'),
     idAttr: el.getAttribute('id'),
-    placeholder: el.getAttribute('placeholder'),
+    placeholder,
     labelText: norm.length > 0 ? norm : null,
     ariaLabel: el.getAttribute('aria-label'),
     title: el.getAttribute('title'),
     surroundingText: findSurroundingText(el),
     inputType: detectInputType(el),
+    afterRangeSep: isAfterRangeSeparator(el),
   };
 }

@@ -54,15 +54,86 @@ function findGroupHeading(el: Element): string {
   return '';
 }
 
+const FORM_ITEM_CLASS_RE =
+  /(?:^|\s)(?:ant(?:-[a-z]+)?-form-item|el-form-item|ivu-form-item|form-item|form-group|field-item|profileLib__item)(?=\s|$)/;
+const FORM_ITEM_LABEL_SELECTOR =
+  '[class*="form-item-label"], [class*="form-item__label"], [class*="item-label"], label, .label, .title, h3, h4';
+
+function findSingleFieldFormHeading(formItem: Element): string {
+  const candidates: Element[] = [];
+  const nearForm = formItem.closest('form');
+  if (nearForm) candidates.push(nearForm);
+  const nearModal = formItem.closest('[class*="item-form"], [role="dialog"], .ant-modal');
+  if (nearModal && nearModal !== nearForm) candidates.push(nearModal);
+
+  for (const host of candidates) {
+    const visibleControls = Array.from(host.querySelectorAll('input, select, textarea')).filter((c) => {
+      if (c.tagName !== 'INPUT') return true;
+      const t = (c.getAttribute('type') ?? 'text').toLowerCase();
+      return t !== 'hidden' && t !== 'submit' && t !== 'reset' && t !== 'button' && t !== 'image' && t !== 'file';
+    });
+    if (visibleControls.length !== 1) continue;
+    const heads = host.querySelectorAll('h2, h3, h4, .title, [class*="modal-title"]');
+    for (let i = 0; i < heads.length; i++) {
+      const h = heads[i];
+      if (formItem.contains(h) || h.contains(formItem)) continue;
+      const txt = (h.textContent ?? '').replace(/\s+/g, ' ').trim();
+      if (txt && txt.length <= 60) return txt;
+    }
+  }
+  return '';
+}
+
+function findFormItemLabel(el: Element): string | null {
+  let cur: Element | null = el.parentElement;
+  let sawFormItem = false;
+  for (let depth = 0; depth < 16 && cur && cur.tagName !== 'BODY' && cur.tagName !== 'FORM'; depth++) {
+    const cls = typeof cur.className === 'string' ? cur.className : '';
+    if (FORM_ITEM_CLASS_RE.test(cls)) {
+      sawFormItem = true;
+      const candidates = cur.querySelectorAll(FORM_ITEM_LABEL_SELECTOR);
+      for (let i = 0; i < candidates.length; i++) {
+        const cand = candidates[i];
+        if (cand === el || cand.contains(el) || cand.querySelector('input, select, textarea, button')) continue;
+        const text = cand.textContent?.trim();
+        if (text && text.length > 0 && text.length <= 60) return text;
+      }
+      let branch: Element | null = el;
+      while (branch && branch.parentElement !== cur) branch = branch.parentElement;
+      let sib = branch?.previousElementSibling ?? null;
+      while (sib) {
+        const tag = sib.tagName.toLowerCase();
+        if (
+          !['input', 'select', 'textarea', 'button', 'form', 'script', 'style'].includes(tag)
+          && !sib.querySelector('input, select, textarea, button')
+        ) {
+          const text = sib.textContent?.trim();
+          if (text && text.length > 0 && text.length <= 60) return text;
+        }
+        sib = sib.previousElementSibling;
+      }
+      const singleHeading = findSingleFieldFormHeading(cur);
+      if (singleHeading) return singleHeading;
+    }
+    cur = cur.parentElement;
+  }
+  return sawFormItem ? '' : null;
+}
+
 export function findLabelText(el: Element): string {
   const id = el.getAttribute('id');
   const choice = isChoiceInput(el);
+  const isRadio = choice && (el.getAttribute('type') ?? '').toLowerCase() === 'radio';
 
   // For radio/checkbox: the question is what identifies the resume field —
   // prefer the group heading over any per-option [for=id] label.
   if (choice) {
     const group = findGroupHeading(el);
     if (group) return group;
+    if (isRadio) {
+      const itemLabel = findFormItemLabel(el);
+      if (itemLabel) return itemLabel;
+    }
   }
 
   // Any element (not just `<label>`) with `for=id` — covers survey
@@ -97,9 +168,9 @@ export function findLabelText(el: Element): string {
     sibling = sibling.previousSibling;
   }
 
-  // Last resort for text inputs too: group heading fallback (a survey
-  // question without a proper label).
   if (!choice) {
+    const itemLabel = findFormItemLabel(el);
+    if (itemLabel !== null) return itemLabel;
     const group = findGroupHeading(el);
     if (group) return group;
   }

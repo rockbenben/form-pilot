@@ -8,7 +8,7 @@ export interface ProbeOptions {
 
 const DEFAULT_TARGET = 5;
 const DEFAULT_MAX_ELEMENTS = 300;
-const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'reset', 'button', 'image']);
+const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'reset', 'button', 'image', 'file']);
 
 export function probeResumeFields(doc: Document, opts?: ProbeOptions): number {
   const target = opts?.target ?? DEFAULT_TARGET;

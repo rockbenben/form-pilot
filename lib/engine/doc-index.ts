@@ -1,6 +1,63 @@
 import { cssEscape } from '@/lib/capture/css-escape';
 
 const SKIP_HEADING_TAGS = new Set(['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'FORM', 'SCRIPT', 'STYLE']);
+const FORM_ITEM_CLASS_RE =
+  /(?:^|\s)(?:ant(?:-[a-z]+)?-form-item|el-form-item|ivu-form-item|form-item|form-group|field-item|profileLib__item)(?=\s|$)/;
+const FORM_ITEM_LABEL_SELECTOR =
+  '[class*="form-item-label"], [class*="form-item__label"], [class*="item-label"], label, .label, .title, h3, h4';
+
+/** True for iView / BOSS `.ivu-select-selection` and `.ui-select-selection` widgets without an inner text input. */
+export function isCustomSelectSelection(el: Element): boolean {
+  const cls = el.classList;
+  if (!cls) return false;
+  const isIvu = cls.contains('ivu-select-selection');
+  const isUi = !isIvu && cls.contains('ui-select-selection');
+  if (!isIvu && !isUi) return false;
+  const root = el.closest(isIvu ? '.ivu-select' : '.ui-select');
+  if (root?.classList.contains(isIvu ? 'ivu-select-disabled' : 'ui-select-disabled')) return false;
+  if (root) {
+    const inputs = root.querySelectorAll('input');
+    for (let i = 0; i < inputs.length; i++) {
+      if ((inputs[i].getAttribute('type') ?? 'text').toLowerCase() !== 'hidden') return false;
+    }
+  }
+  return true;
+}
+
+function isInlineHidden(el: Element): boolean {
+  if (el.hasAttribute('hidden')) return true;
+  const st = (el as HTMLElement).style;
+  return !!st && (st.display === 'none' || st.visibility === 'hidden');
+}
+
+function isNodeCssHidden(node: Element, win: Window | null, cache: Map<Element, boolean>): boolean {
+  const cached = cache.get(node);
+  if (cached !== undefined) return cached;
+  let hidden = isInlineHidden(node);
+  if (!hidden && win && typeof win.getComputedStyle === 'function') {
+    try {
+      const cs = win.getComputedStyle(node);
+      if (cs.display === 'none' || cs.visibility === 'hidden') hidden = true;
+    } catch { /* jsdom edge cases */ }
+  }
+  cache.set(node, hidden);
+  return hidden;
+}
+
+function isControlHidden(el: Element, stopAt: Element, win: Window | null, cache: Map<Element, boolean>): boolean {
+  // Visually hidden radio/checkbox inputs (or their decorative `<span class="radio-inner">`)
+  // inside a visible `<label>` stay included; only the enclosing `<label>` or an outer
+  // ancestor container (closed modal/dialog) being hidden hides the control.
+  const choice = isChoiceInput(el);
+  const anchor = choice ? (el.closest('label') ?? el) : el;
+  if ((!choice || anchor !== el) && isNodeCssHidden(anchor, win, cache)) return true;
+  let cur = anchor.parentElement;
+  while (cur && cur !== stopAt && cur.tagName !== 'HTML') {
+    if (isNodeCssHidden(cur, win, cache)) return true;
+    cur = cur.parentElement;
+  }
+  return false;
+}
 
 export interface DocumentIndex {
   readonly controls: HTMLElement[];
@@ -46,11 +103,19 @@ export function indexDocument(root: Document | Element): DocumentIndex {
     'documentElement' in root ? (root.body ?? root.documentElement) : root;
   if (!start) return { controls, forMap, hasControl, tagTypeOrdinal };
 
-  // When scanning a sub-root element, also map `[for]` labels from the owning document
-  // only if needed; for full Documents `start` already covers the whole body.
+  const doc = start.ownerDocument;
+  const win = (doc?.styleSheets?.length ?? 0) > 0 ? (doc?.defaultView ?? null) : null;
+  const cssHiddenCache = new Map<Element, boolean>();
+  const rawControls: HTMLElement[] = [];
+
   const stack: Element[] = [start];
   while (stack.length > 0) {
     const el = stack.pop()!;
+    // Never prune inside a `<label>` during inline-style DFS because UI kits (e.g. BOSS
+    // `<label class="radio"><span class="radio-inner" style="display:none"><input type="radio"></span></label>`)
+    // hide the decorative inner span while the `<label>` itself is the visible control.
+    if (el !== start && !isChoiceInput(el) && isInlineHidden(el) && !el.closest('label')) continue;
+
     const children = el.children;
     for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
 
@@ -62,23 +127,33 @@ export function indexDocument(root: Document | Element): DocumentIndex {
 
     const tag = el.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
-      let p = el.parentElement;
-      while (p && !hasControl.has(p)) {
-        hasControl.add(p);
-        p = p.parentElement;
-      }
-      const typeAttr = el.getAttribute('type');
-      const key = typeAttr ? `${tag}|${typeAttr}` : tag;
-      const n = (tagTypeCounts.get(key) ?? 0) + 1;
-      tagTypeCounts.set(key, n);
-      tagTypeOrdinal.set(el, n);
-      controls.push(el as HTMLElement);
+      rawControls.push(el as HTMLElement);
+    } else if (isCustomSelectSelection(el)) {
+      rawControls.push(el as HTMLElement);
     } else {
       const ce = el.getAttribute('contenteditable');
       if (ce === 'true' || ce === '' || ce === 'plaintext-only' || (el as HTMLElement).isContentEditable) {
-        controls.push(el as HTMLElement);
+        rawControls.push(el as HTMLElement);
       }
     }
+  }
+
+  for (let i = 0; i < rawControls.length; i++) {
+    const el = rawControls[i];
+    if (isControlHidden(el, start, win, cssHiddenCache)) continue;
+    let p = el.parentElement;
+    while (p && !hasControl.has(p)) {
+      hasControl.add(p);
+      p = p.parentElement;
+    }
+    const tag = el.tagName;
+    const key = tag === 'INPUT'
+      ? (el.getAttribute('type') ? `INPUT|${el.getAttribute('type')}` : 'INPUT')
+      : (isCustomSelectSelection(el) ? 'CUSTOM_SELECT' : tag);
+    const n = (tagTypeCounts.get(key) ?? 0) + 1;
+    tagTypeCounts.set(key, n);
+    tagTypeOrdinal.set(el, n);
+    controls.push(el);
   }
 
   return { controls, forMap, hasControl, tagTypeOrdinal };
@@ -119,13 +194,81 @@ function findGroupHeadingIndexed(el: Element, hasControl: WeakSet<Element>): str
   return '';
 }
 
+function findSingleFieldFormHeading(formItem: Element): string {
+  const candidates: Element[] = [];
+  const nearForm = formItem.closest('form');
+  if (nearForm) candidates.push(nearForm);
+  const nearModal = formItem.closest('[class*="item-form"], [role="dialog"], .ant-modal');
+  if (nearModal && nearModal !== nearForm) candidates.push(nearModal);
+
+  for (const host of candidates) {
+    const visibleControls = Array.from(host.querySelectorAll('input, select, textarea')).filter((c) => {
+      if (c.tagName !== 'INPUT') return true;
+      const t = (c.getAttribute('type') ?? 'text').toLowerCase();
+      return t !== 'hidden' && t !== 'submit' && t !== 'reset' && t !== 'button' && t !== 'image' && t !== 'file';
+    });
+    if (visibleControls.length !== 1) continue;
+    const heads = host.querySelectorAll('h2, h3, h4, .title, [class*="modal-title"]');
+    for (let i = 0; i < heads.length; i++) {
+      const h = heads[i];
+      if (formItem.contains(h) || h.contains(formItem)) continue;
+      const txt = textWithoutControls(h).replace(/\s+/g, ' ').trim();
+      if (txt && txt.length <= 60) return txt;
+    }
+  }
+  return '';
+}
+
+function findFormItemLabelIndexed(el: Element, hasControl: WeakSet<Element>): string | null {
+  let cur: Element | null = el.parentElement;
+  let sawFormItem = false;
+  for (let depth = 0; depth < 16 && cur && cur.tagName !== 'BODY' && cur.tagName !== 'FORM'; depth++) {
+    const cls = typeof cur.className === 'string' ? cur.className : '';
+    if (FORM_ITEM_CLASS_RE.test(cls)) {
+      sawFormItem = true;
+      // 1. Dedicated label element inside the form-item that does not wrap `el` or any form control
+      const candidates = cur.querySelectorAll(FORM_ITEM_LABEL_SELECTOR);
+      for (let i = 0; i < candidates.length; i++) {
+        const cand = candidates[i];
+        if (cand === el || cand.contains(el) || hasControl.has(cand)) continue;
+        if (cand.querySelector('button')) continue;
+        const text = cand.textContent?.trim();
+        if (text && text.length > 0 && text.length <= 60) return text;
+      }
+      // 2. Direct non-control child preceding the branch containing `el`
+      let branch: Element | null = el;
+      while (branch && branch.parentElement !== cur) branch = branch.parentElement;
+      let sib = branch?.previousElementSibling ?? null;
+      while (sib) {
+        if (!SKIP_HEADING_TAGS.has(sib.tagName) && !hasControl.has(sib) && !sib.querySelector('button')) {
+          const text = sib.textContent?.trim();
+          if (text && text.length > 0 && text.length <= 60) return text;
+        }
+        sib = sib.previousElementSibling;
+      }
+      // 3. Single-field edit forms (e.g. BOSS 「编辑个人优势」) label their sole control via the form heading
+      const singleHeading = findSingleFieldFormHeading(cur);
+      if (singleHeading) return singleHeading;
+      // Keep climbing in case this is an unlabeled nested form-item inside a compound row
+      // (e.g. Element UI 「在校时间」 / 「期望月薪」).
+    }
+    cur = cur.parentElement;
+  }
+  return sawFormItem ? '' : null;
+}
+
 export function findLabelTextIndexed(el: Element, index: DocumentIndex): string {
   const id = el.getAttribute('id');
   const choice = isChoiceInput(el);
+  const isRadio = choice && (el.getAttribute('type') ?? '').toLowerCase() === 'radio';
 
   if (choice) {
     const group = findGroupHeadingIndexed(el, index.hasControl);
     if (group) return group;
+    if (isRadio) {
+      const itemLabel = findFormItemLabelIndexed(el, index.hasControl);
+      if (itemLabel) return itemLabel;
+    }
   }
 
   if (id) {
@@ -152,6 +295,8 @@ export function findLabelTextIndexed(el: Element, index: DocumentIndex): string 
   }
 
   if (!choice) {
+    const itemLabel = findFormItemLabelIndexed(el, index.hasControl);
+    if (itemLabel !== null) return itemLabel;
     const group = findGroupHeadingIndexed(el, index.hasControl);
     if (group) return group;
   }

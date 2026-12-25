@@ -1,5 +1,6 @@
 // lib/capture/element-value.ts
 import type { CapturedFieldKind } from './types';
+import { isCustomSelectSelection } from '@/lib/engine/doc-index';
 
 /**
  * Detect the CapturedFieldKind of an input-like element, or null if not
@@ -41,6 +42,9 @@ export const MULTI_VALUE_SEPARATOR = '\u001f';
 
 /** Read the current value of an input/textarea/select/checkbox/radio as a string. */
 export function readElementValue(el: Element): string {
+  if (isCustomSelectSelection(el)) {
+    return el.querySelector('.ivu-select-selected-value, .ui-select-selected-value')?.textContent?.trim() ?? '';
+  }
   const kind = detectElementKind(el);
   if (!kind) return '';
   if (kind === 'checkbox') return (el as HTMLInputElement).checked ? 'true' : 'false';

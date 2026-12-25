@@ -78,7 +78,7 @@ export const PATTERNS: Record<string, RegExp[]> = {
 
   'basic.location': [
     /\b(location|city|address|current[\s_-]?city|residence)\b/i,
-    /现居|所在城市|居住地|城市|地址/,
+    /现居|所在城市|居住地|居住城市|工作城市|目前城市|期望地点|意向地点|工作地点|感兴趣.*地点|城市|地址/,
     /居住地址/,
   ],
 
@@ -114,7 +114,8 @@ export const PATTERNS: Record<string, RegExp[]> = {
     /(selfAssess|selfEvaluation|advantage)/i,
     // 猎聘's editor gives this textarea no label at all — the only signals are
     // id=selfAssess and a placeholder reading 「请简要描述你的职业优势…」.
-    /个人优势|优势内容|优势亮点|自我评价|自我介绍|个人简介|个人评价|职业亮点|职业优势/,
+    // 51job's 个人优势 placeholder reads 「介绍自己，说明自己的最大优势，让企业看到你的闪光点」.
+    /个人优势|优势内容|优势亮点|自我评价|自我介绍|介绍自己|最大优势|闪光点|个人简介|个人评价|职业亮点|职业优势/,
   ],
 
   'basic.socialLinks.wechat': [
@@ -134,7 +135,7 @@ export const PATTERNS: Record<string, RegExp[]> = {
 
   'basic.socialLinks.portfolio': [
     /\b(portfolio|personal[\s_-]?website|homepage|blog)\b/i,
-    /个人主页|作品集|博客|个人网站/,
+    /个人主页|作品集|作品链接|博客|个人网站/,
   ],
 
   // ─── Education ──────────────────────────────────────────────────────────────
@@ -152,25 +153,29 @@ export const PATTERNS: Record<string, RegExp[]> = {
 
   'education.major': [
     /\b(major|field[\s_-]?of[\s_-]?study|discipline|specialization)\b/i,
-    // 专业技能 is a skills picker, not a field of study — and `education.major`
-    // sits earlier in this table, so without the guard it won the tie.
-    /专业(?!技能|技术能力)|主修|所学专业/,
+    // 专业技能 is a skills picker, and 主修课程 appears inside 在校经历 placeholders.
+    /专业(?!技能|技术能力)|主修(?!课程)|所学专业/,
   ],
 
   'education.gpa': [
     /\b(gpa|grade[\s_-]?point|academic[\s_-]?score)\b/i,
-    /绩点|GPA|成绩/,
+    /绩点|GPA|平均成绩|学习成绩|学业成绩|成绩排名|^成绩$/,
+  ],
+
+  'education.honors': [
+    /\b(honors?|awards?|campus[\s_-]?experience|extracurricular)\b/i,
+    /在校经历|获奖情况|荣誉奖项|所获荣誉|校园经历|在校表现/,
   ],
 
   'education.startDate': [
     /\b(start[\s_-]?date|enrollment[\s_-]?date|from[\s_-]?date|admission[\s_-]?date)\b/i,
-    /入学时间|开始时间|起始时间/,
+    /入学时间|(?<!项目|工作|任职)(开始时间|起始时间)/,
     /在校开始/,
   ],
 
   'education.endDate': [
     /\b(end[\s_-]?date|graduation[\s_-]?date|expected[\s_-]?graduation|to[\s_-]?date)\b/i,
-    /毕业时间|结束时间|离校时间/,
+    /毕业时间|(?<!项目|工作|任职)(结束时间|终止时间)/,
     /在校结束/,
   ],
 
@@ -178,7 +183,7 @@ export const PATTERNS: Record<string, RegExp[]> = {
 
   'work.company': [
     /\b(company|employer|organization|firm|enterprise)\b/i,
-    /公司|单位|企业|雇主|工作单位|公司名称/,
+    /公司(?!行业|规模|性质|类型|地址)|^(单位|企业)$|工作单位|单位名称|所在单位|任职单位|就职单位|企业名称|所在企业|就职企业|工作企业|雇主|公司名称/,
   ],
 
   'work.title': [
@@ -264,18 +269,23 @@ export const PATTERNS: Record<string, RegExp[]> = {
     /项目描述|项目介绍|项目内容|项目职责|项目业绩|项目成果|项目背景/,
   ],
 
+  'projects.link': [
+    /\b(project[\s_-]?(link|url)|demo[\s_-]?url|repo[\s_-]?url)\b/i,
+    /项目链接|项目地址|项目网址/,
+  ],
+
   // ─── Skills ─────────────────────────────────────────────────────────────────
 
   'skills.languages': [
-    /\b(programming[\s_-]?language|language[\s_-]?skill|coding[\s_-]?language)\b/i,
-    /编程语言|开发语言/,
+    /\b(programming[\s_-]?language|language[\s_-]?skill|coding[\s_-]?language|foreign[\s_-]?language)\b/i,
+    /编程语言|开发语言|语种|外语|语言能力|掌握语言/,
   ],
 
   // 猎聘's skills section is a keyword picker labelled 请选择技能 with the
   // placeholder 请输入技能关键词 — neither matched anything at all.
   'skills.tools': [
     /\b(skill|skills|expertise|proficiency)\b/i,
-    /技能标签|技能关键词|专业技能|技能特长|请选择技能|掌握技能/,
+    /技能标签|技能关键词|专业技能|技能特长|请选择技能|掌握技能|拥有技能|相关技能|技能经验/,
   ],
 
   'skills.certificates': [
@@ -294,6 +304,7 @@ export const PATTERNS: Record<string, RegExp[]> = {
 
   'jobPreference.salaryRange': [
     /\b(salary|expected[\s_-]?salary|desired[\s_-]?salary|compensation)\b/i,
+    /(?:want|expected|desired)Salary(?:Low|High|Min|Max)?$/i,
     // 期望月薪 is 智联's wording and shares no substring with 薪资 — the field
     // came out unrecognized, which the end-to-end run against the real control
     // strings caught. 月薪 is only claimed here behind an expectation prefix,
@@ -303,7 +314,7 @@ export const PATTERNS: Record<string, RegExp[]> = {
 
   'jobPreference.jobType': [
     /\b(job[\s_-]?type|employment[\s_-]?type|work[\s_-]?type)\b/i,
-    /工作类型|求职类型|全职|兼职|实习/,
+    /工作类型|求职类型|工作性质|全职|兼职|实习/,
   ],
 
   'jobPreference.availableDate': [
@@ -314,6 +325,6 @@ export const PATTERNS: Record<string, RegExp[]> = {
   'jobPreference.industries': [
     /\b(industry|desired[\s_-]?industry|target[\s_-]?industry)\b/i,
     // 行业类别 is 智联's wording, 期望行业 是猎聘的.
-    /意向行业|目标行业|期望行业|行业类别|所属行业/,
+    /意向行业|目标行业|期望行业|行业类别|所属行业|公司行业/,
   ],
 };

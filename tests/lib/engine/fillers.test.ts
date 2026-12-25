@@ -151,4 +151,23 @@ describe('fillElement', () => {
     expect(result).toBe(true);
     expect(input.value).toBe('2024-01-15');
   });
+
+  it('focuses BEFORE mutating value so React controlled textareas with onFocus re-render do not wipe the filled text', async () => {
+    const ta = document.createElement('textarea');
+    document.body.appendChild(ta);
+
+    let reactState = '';
+    ta.addEventListener('focus', () => {
+      // Simulates Ant Design rc-textarea re-rendering controlled value on focus
+      ta.value = reactState;
+    });
+    ta.addEventListener('input', () => {
+      reactState = ta.value;
+    });
+
+    const ok = await fillElement(ta, '负责AI产品规划与核心架构落地。', 'textarea');
+    expect(ok).toBe(true);
+    expect(ta.value).toBe('负责AI产品规划与核心架构落地。');
+    expect(reactState).toBe('负责AI产品规划与核心架构落地。');
+  });
 });
