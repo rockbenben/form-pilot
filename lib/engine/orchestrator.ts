@@ -1,7 +1,10 @@
-import type { PlatformAdapter, FillResult, FillResultItem } from './adapters/types';
+import type { PlatformAdapter, FillResult } from './adapters/types';
 import type { Resume } from '@/lib/storage/types';
 import { scanFields } from './scanner';
-import { fillElement, type FillOptions } from './heuristic/fillers';
+import type { FillOptions } from './heuristic/fillers';
+import { applyFillPlan, isProtected, type PlannedField } from './fill-plan';
+import { matchChoice, radioGroup } from './heuristic/choices';
+import { hashSignatureParts } from './doc-index';
 import { parseSalaryRange, salaryBoundCandidates } from './heuristic/value-match';
 import { matchCustomField } from './heuristic/custom-match';
 import { runMemoryPhase } from '@/lib/capture/memory-phase';
@@ -88,12 +91,7 @@ export function getValueFromResume(
   return String(cursor);
 }
 
-/**
- * Fill a document's form fields using the cascade strategy:
- *   Phase 1 (adapter) + Phase 2 (heuristic, then user-defined custom keys) — via scanFields
- *   Phase 3 (page memory) — fallback for still-unrecognized fields
- */
-export async function orchestrateFill(
+export async function prepareFill(
   doc: Document,
   resume: Resume,
   adapter: PlatformAdapter | null,
@@ -103,86 +101,36 @@ export async function orchestrateFill(
   currentDomain: string = '',
   profileDomainPrefs: Record<string, Record<string, string>> = {},
   skipSensitive = true,
-): Promise<FillResult> {
+): Promise<PlannedField[]> {
   const scanned = await scanFields(doc, adapter);
-  const items: FillResultItem[] = [];
-  const profileHits: Array<{ resumePath: string; candidateId: string }> = [];
-
-  // Long-form answers are written once, however many boxes ask for one.
-  //
-  // 猎聘 gives a project three separate textareas — 项目描述, 项目职责, 项目业绩 —
-  // and a job two. Résumé has one description per entry, so all of them resolve
-  // to the same path and every box received the same paragraph. A recruiter sees
-  // one answer pasted three times, and the user cannot tell it happened because
-  // each field looks filled. Reporting the later boxes as 「待补」 says what is
-  // actually true: these ask different questions and the profile answers one.
-  //
-  // Scoped to prose. Repeating a phone number or a city across the several
-  // places a form asks for it is correct, and must keep working.
+  const plan: PlannedField[] = [];
+  const radios = new Set<Element>();
   const prosePathsSeen = new Set<string>();
-  const isProse = (path: string) => /\.description$/.test(path) || path === 'basic.summary';
-
-  // Count custom-select salary range controls so dual-select salary pickers
-  // (BOSS / 猎聘 / 智联 / 51job) receive lower bound, upper bound, and optional months.
+  const isProse = (path: string) => path.endsWith('.description') || path === 'basic.summary';
   const salarySelectCount = scanned.filter(
     (s) => s.resumePath === 'jobPreference.salaryRange' && s.inputType === 'custom-select',
   ).length;
   let salarySelectIdx = 0;
 
   for (const s of scanned) {
-    if ((s.element as HTMLElement).getAttribute?.('data-formpilot-restored') === 'draft') continue;
-
-    if (s.status === 'unrecognized' || !s.resumePath) {
-      // A user-defined key is explicit profile data, so it gets a chance after
-      // the standard matcher and before page memory / cross-site answers.
-      const custom = matchCustomField(s.element, resume.custom, skipSensitive, s.signals);
-      if (custom) {
-        let customFilled = false;
-        try {
-          customFilled = await fillElement(s.element, custom.value, s.inputType);
-        } catch { customFilled = false; }
-        if (customFilled) {
-          // Mark the scanned item too, so the memory and form phases do not
-          // overwrite an answer the user typed into the profile themselves.
-          s.status = 'recognized';
-          s.source = 'custom';
-          s.resumePath = `custom.${custom.key}`;
-          items.push({
-            element: s.element,
-            resumePath: s.resumePath,
-            label: custom.key,
-            status: 'filled',
-            confidence: 1,
-            source: 'custom',
-          });
-        } else {
-          items.push({
-            element: s.element,
-            resumePath: `custom.${custom.key}`,
-            label: custom.key,
-            status: 'uncertain',
-            confidence: 1,
-            source: 'custom',
-          });
-        }
-        continue;
-      }
-      items.push({
-        element: s.element,
-        resumePath: '',
-        label: s.label,
-        status: 'unrecognized',
-        confidence: s.confidence,
-        source: s.source,
-      });
+    const el = s.element;
+    if (radios.has(el) || el.matches('[data-formpilot-restored=draft],:disabled,input[type=password]')) continue;
+    if (isProtected(s, skipSensitive)) {
+      plan.push({ scan: { ...s, status: 'unrecognized', resumePath: '' }, value: '', protected: true });
       continue;
     }
-
-    // Collect the picked profile candidate (if any) but don't record it as a hit
-    // until after fill succeeds — otherwise read-only / wrong-widget / draft-gated
-    // fields would inflate hitCount for fills that never happened.
+    const field: PlannedField = { scan: s, value: '' };
+    plan.push(field);
+    if (s.inputType === 'radio') {
+      const group = radioGroup(el as HTMLInputElement);
+      group.forEach(r => radios.add(r));
+      field.choices = group.filter(r => !r.matches(':disabled,[aria-disabled=true]'));
+    } else if (s.inputType === 'select') {
+      field.choices = Array.from((el as HTMLSelectElement).options).filter(o =>
+        o.value && !o.matches(':disabled,[aria-disabled=true]'));
+    }
     let pickedProfile: { resumePath: string; candidateId: string } | null = null;
-    const raw = getValueFromResume(
+    const raw = s.resumePath && getValueFromResume(
       resume,
       s.resumePath,
       currentDomain,
@@ -216,93 +164,51 @@ export async function orchestrateFill(
         }
       }
     }
-    let filled = false;
-    if (value) {
-      try {
-        if (s.source === 'adapter' && adapter) {
-          filled = await adapter.fill(s.element, value, s.inputType);
-        } else {
-          filled = await fillElement(s.element, value, s.inputType, fillOpts);
-        }
-      } catch { filled = false; }
-    }
-    if (filled && pickedProfile) profileHits.push(pickedProfile);
 
-    // An empty `value` means the field matched a resume path but the profile
-    // has nothing stored there — the user's fix is to complete their profile,
-    // which is a different message from "this field could not be matched".
-    // Reporting both as `unrecognized` made a blank profile indistinguishable
-    // from a broken matcher.
-    //
-    // A non-empty value the widget refused to take (a month-only birthday in a
-    // full-date box, a read-only input) is also not "this input isn't a resume
-    // field". It is a field the user must now check, so it belongs with
-    // `uncertain`; calling it unrecognized made the result bubble claim the
-    // birthday input was "not resume information" while it sat there blank.
-    let status: FillResultItem['status'];
-    if (filled) status = s.source === 'adapter' || s.confidence >= 0.8 ? 'filled' : 'uncertain';
-    else if (!value) status = 'empty';
-    else status = 'uncertain';
-
-    items.push({
-      element: s.element,
-      resumePath: s.resumePath,
-      label: s.label,
-      status,
-      confidence: s.confidence,
-      source: s.source,
-    });
-  }
-
-  // Phase 3 — page memory fallback for still-unrecognized items.
-  if (memoryEntries.length > 0) {
-    const memoryFilled = await runMemoryPhase(doc, scanned, memoryEntries);
-    if (memoryFilled > 0) {
-      const byElement = new Map(items.map((it) => [it.element, it] as const));
-      for (const s of scanned) {
-        if (s.source !== 'memory') continue;
-        const it = byElement.get(s.element);
-        if (!it) continue;
-        it.status = 'filled';
-        it.source = 'memory';
-        it.resumePath = '(memory)';
-        it.confidence = 1.0;
-      }
+    const custom = s.source !== 'adapter' && (!value || s.confidence < 0.8 || s.resumePath.startsWith('work.'))
+      ? matchCustomField(el, resume.custom, skipSensitive, s.signals) : null;
+    if (custom) {
+      field.scan = { ...s, status: 'recognized', source: 'custom', resumePath: 'custom.' + custom.key, confidence: 1 };
+      field.value = custom.value;
+    } else {
+      field.value = value;
+      field.options = fillOpts;
+      if (pickedProfile) field.profileHit = pickedProfile;
     }
   }
 
-  // Phase 4 — cross-URL form entries.
-  let formHits: Array<{ signature: string; candidateId: string }> | undefined;
-  if (Object.keys(formEntries).length > 0) {
-    const { filled: formFilled, hits } = await runFormPhase(
-      doc, scanned, formEntries, domainPrefs, currentDomain,
-    );
-    if (hits.length > 0) formHits = hits;
-    if (formFilled > 0) {
-      const byElement = new Map(items.map((it) => [it.element, it] as const));
-      for (const s of scanned) {
-        if (s.source !== 'form') continue;
-        const it = byElement.get(s.element);
-        if (!it) continue;
-        it.status = 'filled';
-        it.source = 'form';
-        it.resumePath = '(form)';
-        it.confidence = 0.75;
-      }
-    }
-  }
-
-  const filled = items.filter((i) => i.status === 'filled').length;
-  const uncertain = items.filter((i) => i.status === 'uncertain').length;
-  const empty = items.filter((i) => i.status === 'empty').length;
-  const unrecognized = items.filter((i) => i.status === 'unrecognized').length;
-  return {
-    items,
-    filled,
-    uncertain,
-    empty,
-    unrecognized,
-    formHits,
-    profileHits: profileHits.length > 0 ? profileHits : undefined,
+  // Resolve remembered answers without writing to the page or recording hits.
+  const emptySignature = hashSignatureParts('', '', '');
+  const unresolved = new Map(plan.filter(f => !f.value && !f.protected &&
+    f.scan.signature !== emptySignature).map(f => [f.scan.element, f]));
+  const targets = Array.from(unresolved.values(), f => ({ ...f.scan, status: 'unrecognized' as const }));
+  const remember = async (el: Element, value: string) => {
+    const field = unresolved.get(el);
+    if (!field || !value) return false;
+    field.value = value;
+    return true;
   };
+  if (memoryEntries.length) await runMemoryPhase(doc, targets, memoryEntries, remember);
+  if (Object.keys(formEntries).length) {
+    const { hits } = await runFormPhase(doc, targets, formEntries, domainPrefs, currentDomain, remember);
+    const matched = targets.filter(target => target.source === 'form');
+    hits.forEach((hit, i) => { unresolved.get(matched[i].element)!.formHit = hit; });
+  }
+  for (const target of targets) {
+    if (target.source !== 'form' && target.source !== 'memory') continue;
+    const field = unresolved.get(target.element)!;
+    field.scan = { ...target, confidence: target.source === 'form' ? 0.75 : 1 };
+    field.options = undefined;
+  }
+  for (const field of plan) {
+    if (field.choices && field.value) {
+      const choice = matchChoice(field.choices, field.value, field.scan.resumePath);
+      field.options = { ...field.options, choice };
+    }
+  }
+  return plan;
+}
+
+export async function orchestrateFill(...args: Parameters<typeof prepareFill>): Promise<FillResult> {
+  return applyFillPlan(await prepareFill(...args), args[2]);
 }

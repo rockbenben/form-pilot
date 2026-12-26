@@ -12,7 +12,7 @@ form, or add contact details and custom answers manually.
    enter at least one detail before confirming.
 3. **Confirm import** saves a new profile and makes it active. Existing profiles
    are preserved. Cancel or close the review to discard the draft.
-4. Return to the web form and choose **Fill This Page** to apply the details.
+4. Return to the web form and choose **Preview and fill** to review the matching fields before applying them.
 
 The extension parses documents locally. The popup hands the file to the
 dashboard through a temporary extension channel. The file and the source text

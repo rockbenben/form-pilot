@@ -1,8 +1,14 @@
 import { isDashboardSection } from '@/lib/ui/resume-section';
 
 export default defineBackground(() => {
-  chrome.runtime.onMessage.addListener((message, sender) => {
-    if (sender.id !== chrome.runtime.id || message?.type !== 'OPEN_DASHBOARD') return;
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
+    if (sender.id !== chrome.runtime.id) return;
+    if (message?.type === 'OPEN_FILL_PREVIEW' && sender.tab?.active) {
+      chrome.action.openPopup({ windowId: sender.tab.windowId })
+        .then(() => respond({ ok: true }), () => respond({ ok: false }));
+      return true;
+    }
+    if (message?.type !== 'OPEN_DASHBOARD') return;
     if (!isDashboardSection(message.section)) return;
     const url = chrome.runtime.getURL('/dashboard.html') + '#' + message.section;
     chrome.tabs.create({ url }).catch(() => {});

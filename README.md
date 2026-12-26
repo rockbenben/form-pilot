@@ -35,7 +35,7 @@ FormPilot can remember answers from a form you’ve filled in or use details you
 
 ## What it does for you
 
-**One-click fill.** Save your contact details and custom answers, then use **Fill This Page** to fill matching fields. For job applications, you can also import education, employment and projects from a PDF or Word resume.
+**Selective fill.** Save contact details and custom answers, then use **Preview and fill** to choose which fields to fill. For job applications, you can also import education, employment and projects from a PDF or Word resume.
 
 **Reuse answers across sites.** Remember a dietary preference on one registration form and reuse it on another. FormPilot can match options by their visible text even when the sites use different internal codes.
 
@@ -84,11 +84,11 @@ FormPilot JSON backups restore directly and skip the document preview.
 
 ### Fill a web form
 
-Two ways:
+1. Click the extension icon and choose **Preview and fill**. On pages with a floating toolbar, you can also click the pencil icon.
+2. Compare suggestions with existing values. Fields with existing values, uncertain suggestions and checkboxes start unchecked. Edit any suggestion or enter an answer for a blank field to select it.
+3. Confirm to fill only the checked fields. Cancel discards your edits. Neither action changes your saved answers. If the form changes, rescan when prompted.
 
-**A. Floating toolbar** — on supported sites (the major recruiters ship by default), a tiny `[⚡ Fill]` button floats at the edge of the page. Click it.
-
-**B. Popup** — click the FormPilot icon → **Fill This Page**.
+For familiar forms, choose **Quick fill** or click the toolbar’s lightning button to skip the preview. This may replace existing values.
 
 Filled fields get color-coded so you can see at a glance what's trustworthy:
 

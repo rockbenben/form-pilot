@@ -54,7 +54,7 @@ it('lets the user switch back from an empty profile without leaving the popup', 
   expect(button('popup.manualEntry')).toBeTruthy();
   expect(host.querySelector('select')?.value).toBe(empty.meta.id);
   await act(async () => selectProfile(firstId));
-  expect(button('popup.fill')).toBeTruthy();
+  expect(button('preview.quick')).toBeTruthy();
 });
 
 it('does not advertise the truncated probe count as the number of fields to fill', async () => {
@@ -62,7 +62,7 @@ it('does not advertise the truncated probe count as the number of fields to fill
   sendMessage.mockResolvedValueOnce({ ok: true, data: { fieldCount: 5 } });
   root = createRoot(host);
   await act(async () => root.render(<Popup />));
-  expect(button('popup.fill')).toBeTruthy();
+  expect(button('preview.quick')).toBeTruthy();
   expect(host.textContent).not.toContain(t('popup.fillCount', { n: 5 }));
 });
 
@@ -75,7 +75,7 @@ it('keeps original field indices across review groups and closes only after loca
   sendMessage.mockResolvedValueOnce({
     ok: true, data: { filled: 8, uncertain: 1, empty: 1, unrecognized: 0, attentionItems },
   });
-  await act(async () => button('popup.fill').click());
+  await act(async () => button('preview.quick').click());
   expect(host.textContent).toContain(t('toolbar.uncertain'));
   expect(host.textContent).toContain(t('toolbar.empty'));
   expect(host.textContent!.indexOf('City')).toBeLessThan(host.textContent!.indexOf('School'));
@@ -101,12 +101,12 @@ it('blocks profile-dependent actions until the selected profile has been persist
 
   act(() => selectProfile(secondId));
   expect(host.querySelector('select')!.disabled).toBe(true);
-  expect(button('popup.fill').disabled).toBe(true);
+  expect(button('preview.quick').disabled).toBe(true);
   expect(button('capsule.remember').disabled).toBe(true);
 
   await act(async () => finishSwitch());
   expect(host.querySelector('select')!.value).toBe(secondId);
-  expect(button('popup.fill').disabled).toBe(false);
+  expect(button('preview.quick').disabled).toBe(false);
 
   sendMessage.mockResolvedValueOnce({ ok: true, msg: 'Remembered 2', canSyncProfile: true });
   await act(async () => button('capsule.remember').click());
@@ -134,11 +134,11 @@ it('holds the profile selection during sync and fill, then clears the old fill r
     type: 'TRIGGER_SAVE', save: 'writeback', resumeId: firstId,
   });
   expect(selector.disabled).toBe(true);
-  expect(button('popup.fill').disabled).toBe(true);
+  expect(button('preview.quick').disabled).toBe(true);
   await act(async () => finishAction({ ok: true, msg: 'Saved' }));
   expect(selector.disabled).toBe(false);
 
-  await act(async () => button('popup.fill').click());
+  await act(async () => button('preview.quick').click());
   expect(selector.disabled).toBe(true);
   expect(button('capsule.remember').disabled).toBe(true);
   await act(async () => finishAction({ ok: true, data: { filled: 1, uncertain: 0, empty: 0, unrecognized: 0 } }));
@@ -155,7 +155,7 @@ it('waits for a saved profile before showing any setup actions', async () => {
   expect(button('popup.manualEntry')).toBeUndefined();
   expect(button('popup.dropHint')).toBeUndefined();
   await act(async () => {});
-  expect(button('popup.fill')).toBeTruthy();
+  expect(button('preview.quick')).toBeTruthy();
 });
 
 it.each([
@@ -265,7 +265,7 @@ it('shows unsupported state without Remember button on restricted browser or sto
 
   expect(host.textContent).toContain(t('popup.page.unsupported.title'));
   expect(button('capsule.remember')).toBeUndefined();
-  expect(button('popup.fill')).toBeUndefined();
+  expect(button('preview.quick')).toBeUndefined();
   expect(classifyTabUrl('https://chromewebstore.google.com/detail/abc')).toBe('unsupported');
   expect(classifyTabUrl('https://app.mokahr.com/apply')).toBe('http');
 });
@@ -333,5 +333,5 @@ it('remembers a generic form and offers to fill without creating a profile', asy
   await act(async () => button('popup.save.memory').click());
   expect(sendMessage).toHaveBeenCalledWith(1, { type: 'TRIGGER_SAVE', save: 'smart' });
   expect(await listResumes()).toEqual([]);
-  expect(button('popup.fill')).toBeTruthy();
+  expect(button('preview.quick')).toBeTruthy();
 });

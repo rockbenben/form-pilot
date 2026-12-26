@@ -65,7 +65,7 @@ export function expandValueCandidates(value: string, resumePath?: string): strin
   for (const group of groups) {
     const matched = group.some((alias) => {
       const a = normEnum(alias);
-      return a === targetNorm || (a.length >= 2 && (targetNorm.includes(a) || a.includes(targetNorm)));
+      return a === targetNorm || (resumePath !== 'basic.gender' && a.length >= 2 && (targetNorm.includes(a) || a.includes(targetNorm)));
     });
     if (!matched) continue;
     for (const alias of group) {

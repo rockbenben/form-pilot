@@ -1,13 +1,13 @@
 import type { InputType } from '@/lib/engine/adapters/types';
-import { cssEscape } from '@/lib/capture/css-escape';
+import { matchChoice, radioGroup, type ChoiceElement } from './choices';
 import { setNativeValue, setNativeChecked } from '@/lib/capture/native-set';
 import { isVisuallyHidden, findVisualProxy } from '@/lib/capture/widget-proxy';
-import { textWithoutControls } from '@/lib/engine/doc-index';
 import { expandValueCandidates, parseYearMonth } from './value-match';
 
 export interface FillOptions {
   resumePath?: string;
   candidates?: string[];
+  choice?: ChoiceElement;
 }
 
 export function dispatchInputEvents(el: Element): void {
@@ -29,27 +29,16 @@ export function matchSelectOption(
   value: string,
   resumePath?: string,
 ): HTMLOptionElement | undefined {
-  const options = Array.from(el.options);
-  const candidates = expandValueCandidates(value, resumePath);
-  for (const cand of candidates) {
-    const lower = cand.toLowerCase();
-    const hit =
-      options.find((opt) => opt.text.trim() === cand || opt.value === cand)
-      ?? options.find(
-        (opt) => opt.text.toLowerCase().includes(lower) || opt.value.toLowerCase().includes(lower),
-      )
-      ?? options.find((opt) => {
-        const optText = opt.text.toLowerCase().trim();
-        const optValue = opt.value.toLowerCase();
-        return (optText.length > 0 && lower.includes(optText)) || (optValue.length > 0 && lower.includes(optValue));
-      });
-    if (hit) return hit;
-  }
-  return undefined;
+  return matchChoice(Array.from(el.options), value, resumePath);
 }
 
 function fillText(el: HTMLInputElement | HTMLTextAreaElement, value: string): boolean {
   if (el.readOnly || el.disabled) return false;
+  if (el instanceof HTMLInputElement && /^(date|month|time|week|datetime-local|number)$/.test(el.type)) {
+    const probe = el.cloneNode(false) as HTMLInputElement;
+    probe.value = value;
+    if (!probe.value) return false;
+  }
   // Focus BEFORE mutating `.value`: React controlled widgets with an onFocus
   // state update (e.g. Ant Design TextArea on 猎聘) re-render on focus and
   // reset `.value` to the previous state if focus fires after setNativeValue.
@@ -65,67 +54,18 @@ function fillText(el: HTMLInputElement | HTMLTextAreaElement, value: string): bo
   return el.value === value;
 }
 
-function fillSelect(el: HTMLSelectElement, value: string, resumePath?: string): boolean {
-  const matched = matchSelectOption(el, value, resumePath);
-  if (!matched) return false;
-  setNativeValue(el, matched.value);
+function fillSelect(el: HTMLSelectElement, value: string, opts?: FillOptions): boolean {
+  const matched = opts?.choice ?? matchSelectOption(el, value, opts?.resumePath);
+  if (!(matched instanceof HTMLOptionElement) || !el.contains(matched) || matched.matches(':disabled')) return false;
+  el.selectedIndex = matched.index;
   dispatchInputEvents(el);
-  return true;
+  return el.selectedIndex === matched.index;
 }
 
-function fillRadio(el: HTMLInputElement, value: string, resumePath?: string): boolean {
-  const name = el.getAttribute('name');
-  let allRadios: HTMLInputElement[];
-
-  if (name) {
-    const root = el.closest('form') ?? el.ownerDocument;
-    if (!root) return false;
-    allRadios = Array.from(
-      root.querySelectorAll<HTMLInputElement>(`input[type="radio"][name="${cssEscape(name)}"]`),
-    );
-  } else {
-    const parent = el.parentElement?.closest('div, fieldset, form') ?? el.parentElement;
-    allRadios = parent
-      ? Array.from(parent.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
-      : [];
-  }
-  if (allRadios.length === 0) return false;
-
-  const candidates = expandValueCandidates(value, resumePath);
-  let target: HTMLInputElement | undefined;
-
-  for (const cand of candidates) {
-    const lowerValue = cand.toLowerCase();
-    target = allRadios.find((r) => r.value.toLowerCase() === lowerValue);
-    if (target) break;
-
-    target = allRadios.find((r) => {
-      const id = r.getAttribute('id');
-      if (id) {
-        try {
-          const label = r.ownerDocument.querySelector(`[for="${cssEscape(id)}"]`);
-          if (label?.textContent?.trim().toLowerCase().includes(lowerValue)) return true;
-        } catch { /* fall through */ }
-      }
-      const parentLabel = r.closest('label');
-      if (parentLabel && textWithoutControls(parentLabel).toLowerCase().includes(lowerValue)) return true;
-
-      for (const dir of ['previousSibling', 'nextSibling'] as const) {
-        let sibling: Node | null = r[dir];
-        while (sibling) {
-          const text = sibling.textContent?.trim().toLowerCase() ?? '';
-          if (text && text.includes(lowerValue)) return true;
-          sibling = sibling[dir];
-        }
-      }
-      const wrapper = r.parentElement?.parentElement;
-      if (wrapper && textWithoutControls(wrapper).toLowerCase().includes(lowerValue)) return true;
-      return false;
-    });
-    if (target) break;
-  }
-
-  if (!target) return false;
+function fillRadio(el: HTMLInputElement, value: string, opts?: FillOptions): boolean {
+  const group = radioGroup(el);
+  const target = opts?.choice ?? matchChoice(group, value, opts?.resumePath);
+  if (!(target instanceof HTMLInputElement) || !group.includes(target) || target.matches(':disabled')) return false;
   setNativeChecked(target, true);
   dispatchInputEvents(target);
   syncHiddenProxy(target);
@@ -493,9 +433,9 @@ export async function fillElement(
       return fillText(inp, value);
     }
     case 'select':
-      return fillSelect(el as HTMLSelectElement, value, opts?.resumePath);
+      return fillSelect(el as HTMLSelectElement, value, opts);
     case 'radio':
-      return fillRadio(el as HTMLInputElement, value, opts?.resumePath);
+      return fillRadio(el as HTMLInputElement, value, opts);
     case 'checkbox':
       return fillCheckbox(el as HTMLInputElement, value);
     case 'custom-select':

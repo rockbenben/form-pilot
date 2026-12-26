@@ -4,6 +4,7 @@ import type { InputType } from '@/lib/engine/adapters/types';
 import { resolveCandidate } from '@/lib/storage/candidate-store';
 import { computeSignatureFor } from './signature';
 import { detectElementKind } from './element-value';
+import { normalizeCustomKey } from '@/lib/engine/heuristic/custom-match';
 import { fillElement } from '@/lib/engine/heuristic/fillers';
 
 interface FormPhaseFill {
@@ -22,10 +23,17 @@ export async function runFormPhase(
   entries: FormEntriesMap,
   domainPrefs: FieldDomainPrefs,
   currentDomain: string,
+  write: typeof fillElement = fillElement,
 ): Promise<FormPhaseResult> {
   const hits: FormPhaseFill[] = [];
   if (Object.keys(entries).length === 0) return { filled: 0, hits };
 
+  const byLabel = new Map<string, string | null>();
+  for (const [signature, entry] of Object.entries(entries)) {
+    const key = normalizeCustomKey(entry.label || '');
+    if (key.length < 2 || /^(?:备注|其他|说明|other|notes?|comments?)$/i.test(key)) continue;
+    byLabel.set(key, byLabel.has(key) ? null : signature);
+  }
   const radioGroupsDone = new Set<string>();
   let filled = 0;
 
@@ -39,9 +47,12 @@ export async function runFormPhase(
       if (name && radioGroupsDone.has(name)) continue;
     }
 
-    const sig = it.signature ?? (it.signature = computeSignatureFor(it.element));
+    const exact = it.signature ?? (it.signature = computeSignatureFor(it.element));
+    const label = it.signals?.labelText || it.signals?.ariaLabel;
+    const sig = entries[exact] ? exact : label && byLabel.get(normalizeCustomKey(label));
+    if (!sig) continue;
     const entry = entries[sig];
-    if (!entry) continue;
+    if ((kind === 'checkbox') !== (entry.kind === 'checkbox')) continue;
 
     const candidate = resolveCandidate(entry.candidates, entry.pinnedId, currentDomain, domainPrefs[sig] ?? {});
     if (!candidate) continue;
@@ -53,7 +64,7 @@ export async function runFormPhase(
 
     const inputType: InputType = kind ?? entry.kind;
     try {
-      if (await fillElement(it.element, fillValue, inputType)) {
+      if (await write(it.element, fillValue, inputType)) {
         it.status = 'recognized';
         it.source = 'form';
         it.resumePath = '(form)';

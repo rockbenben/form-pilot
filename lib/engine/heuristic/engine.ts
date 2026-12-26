@@ -1,6 +1,6 @@
 import type { FieldMapping } from '@/lib/engine/adapters/types';
-import { indexDocument, isCustomSelectSelection, type DocumentIndex } from '@/lib/engine/doc-index';
-import { extractSignals, type ElementSignals } from './signals';
+import { indexDocument, isCustomSelectSelection, OTHER_PERSON, type DocumentIndex } from '@/lib/engine/doc-index';
+import { extractSignals, normaliseLabel, type ElementSignals } from './signals';
 import { PATTERNS } from './patterns';
 
 // ─── Compiled Pattern Engine ──────────────────────────────────────────────────
@@ -55,6 +55,32 @@ const CONTROL_WORDING_RE =
 const SEARCH_BOX_RE = /^\s*搜索[^、，,]*[、，,]/;
 const AUX_SUBFIELD_RE = /月数|SalaryMonths|months?$/i;
 
+const AUTOCOMPLETE = new Map([
+  ['name', 'basic.name'], ['email', 'basic.email'], ['tel', 'basic.phone'],
+  ['bday', 'basic.birthday'], ['sex', 'basic.gender'], ['address-level2', 'basic.location'],
+  ['organization', 'work.company'], ['organization-title', 'work.title'],
+]);
+
+const INCOMPATIBLE = [
+  OTHER_PERSON,
+  /用户[名帳账]|登录名|昵称|曾用名|网名|拼音|^(?:姓|名)$|\b(?:user ?name|login|nickname|(?:first|last|given|family|middle) name)\b/i,
+  /验证码|校验码|动态码|分机|区号|国家代码|邮编|邮政编码|座机|传真|\b(?:otp|pin|verification code|extension|area code|country code|fax|postal code|zip code)\b/i,
+  /(?:公司|单位|企业|学校|开票|邮寄|收货|收件|送货|详细|街道|通讯|家庭|居住|联系)地址|(?:street|company|mailing|shipping|billing|home|school|office) address|address line/i,
+  /(?:公司|单位|企业)(?:电话|手机|邮箱|税号|网址|网站)|(?:company|organization) (?:phone|email|website|number|id)\b/i,
+  /(?:公司|企业|单位)(?:纳税|税务|编码|编号|代码)|\b(?:billing|invoice|receipt|event|order|message) (?:title|description|summary|name)\b/i,
+  /^(?:salutation|称谓|尊称)$|(?:会议|活动|考试|出发|目的地|举办|出生)城市|(?:event|venue|birth|destination) (?:city|location)/i,
+  /手机型号|手机品牌|邮箱后缀|邮件主题|邮箱类型|phone (?:model|brand|type)|email (?:subject|provider|type)/i,
+];
+
+function words(value: string): string {
+  return value.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ');
+}
+
+function incompatible(value: string): boolean {
+  const text = words(value);
+  return INCOMPATIBLE.some((rule) => rule.test(text));
+}
+
 const DATE_GROUP: Array<[RegExp, string]> = [
   [/在职时间|任职时间|任职期间|工作起止/, 'work'],
   [/项目时间|项目起止|项目开始时间/, 'projects'],
@@ -87,7 +113,11 @@ export function matchFieldFromSignals(element: Element, signals: ElementSignals)
   // Resume schema has no boolean fields; checkboxes on job boards are privacy/scope
   // toggles or per-tag chips (e.g. 至今 / 对该公司屏蔽 / 拥有技能: AIGC). Leave them
   // unrecognized so heuristic fill never toggles them while draft/memory still works.
-  if (signals.inputType === 'checkbox') return null;
+  if (signals.inputType === 'checkbox' || element.matches('input[type="password"], input[type="search"]:not([role="combobox"])')) return null;
+  const token = element.getAttribute('autocomplete')?.toLowerCase().trim().split(/\s+/).at(-1);
+  if (token && /^(?:cc-.+|tel-.+|.*-password|one-time-code|username|nickname|given-name|family-name|additional-name|street-address|address-line\d|postal-code|bday-.+)$/.test(token)) return null;
+  if ([signals.labelText, signals.ariaLabel, signals.placeholder, signals.nameAttr, signals.idAttr]
+    .some((value) => value && incompatible(value))) return null;
 
   for (const v of [signals.idAttr, signals.nameAttr, signals.placeholder]) {
     if (v && AUX_SUBFIELD_RE.test(v)) return null;
@@ -122,35 +152,47 @@ export function matchFieldFromSignals(element: Element, signals: ElementSignals)
     };
   }
 
-  // Strict descending priority early-exit:
-  // nameAttr (0.95) > labelText (0.90) > idAttr/ariaLabel (0.85) > placeholder (0.80) > title (0.70) > surroundingText (0.60)
-  let bestPath: string | null = null;
-  let bestConfidence = 0;
-
-  if (signals.nameAttr && (bestPath = matchSignalFirst(signals.nameAttr))) {
-    bestConfidence = 0.95;
-  } else if (signals.labelText && (bestPath = matchSignalFirst(signals.labelText))) {
-    bestConfidence = 0.9;
-  } else if (signals.idAttr && (bestPath = matchSignalFirst(signals.idAttr))) {
-    bestConfidence = 0.85;
-  } else if (signals.ariaLabel && (bestPath = matchSignalFirst(signals.ariaLabel))) {
-    bestConfidence = 0.85;
-  } else if (signals.placeholder && (bestPath = matchSignalFirst(signals.placeholder))) {
-    bestConfidence = 0.8;
-  } else if (signals.title && (bestPath = matchSignalFirst(signals.title))) {
-    bestConfidence = 0.7;
-  } else if (signals.surroundingText && (bestPath = matchSignalFirst(signals.surroundingText))) {
-    bestConfidence = 0.6;
+  const hint = token ? AUTOCOMPLETE.get(token) : undefined;
+  if (!hint && /^title$/i.test(signals.labelText || signals.ariaLabel || signals.nameAttr || '')) return null;
+  const explicit = signals.labelText || signals.ariaLabel;
+  const candidates: [string | null, number][] = [
+    [signals.labelText, 0.95], [signals.ariaLabel, 0.9],
+    [explicit ? null : signals.nameAttr, 0.95], [explicit ? null : signals.idAttr, 0.85],
+    [signals.placeholder, 0.8], [signals.title, 0.7], [explicit ? null : signals.surroundingText, 0.6],
+  ];
+  let bestPath: string | null = hint || null;
+  let bestConfidence = hint ? 0.98 : 0;
+  for (const [value, confidence] of candidates) {
+    if (!value) continue;
+    const text = normaliseLabel(value);
+    const path = /^name$/i.test(text) && (explicit === value || !signals.placeholder)
+      ? 'basic.name'
+      : matchSignalFirst(text) ?? matchSignalFirst(words(text));
+    if (!path) continue;
+    if (hint && hint !== path && (value === signals.labelText || value === signals.ariaLabel)) return null;
+    if (!hint) {
+      bestPath = path;
+      bestConfidence = confidence;
+    }
+    break;
   }
-
+  if (!bestPath) {
+    const type = element.getAttribute('type')?.toLowerCase();
+    if (type === 'email') bestPath = 'basic.email';
+    else if (type === 'tel') bestPath = 'basic.phone';
+    bestConfidence = 0.75;
+  }
   if (!bestPath) return null;
 
   const label =
     signals.labelText ??
     signals.ariaLabel ??
     signals.placeholder ??
+    signals.title ??
     signals.nameAttr ??
     signals.idAttr ??
+    token ??
+    element.getAttribute('type') ??
     bestPath;
 
   return {
@@ -167,7 +209,7 @@ export function matchField(element: Element, index?: DocumentIndex): FieldMappin
   return matchFieldFromSignals(element, extractSignals(element, index));
 }
 
-const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'reset', 'button', 'image']);
+const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'reset', 'button', 'image', 'file', 'password']);
 
 export function scanForm(root: Element | Document): FieldMapping[] {
   const index = indexDocument(root);

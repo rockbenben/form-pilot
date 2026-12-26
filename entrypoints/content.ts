@@ -1,6 +1,7 @@
 import { locateField, summarizeFill } from '@/lib/ui/fill-review';
 import { findAdapter } from '@/lib/engine/adapters/registry';
-import { orchestrateFill } from '@/lib/engine/orchestrator';
+import { prepareFill } from '@/lib/engine/orchestrator';
+import { applyFillPlan, previewRows, validateEdits, type FillEdit, type PlannedField, type PreviewRow } from '@/lib/engine/fill-plan';
 import type { FillResult, FillStatus } from '@/lib/engine/adapters/types';
 import { STATUS_HEX } from '@/lib/ui/field-status';
 import type { Resume, Settings } from '@/lib/storage/types';
@@ -98,29 +99,43 @@ export default defineContentScript({
       return null;
     }
 
-    async function handleFill(): Promise<FillResult> {
-      const empty: FillResult = { items: [], filled: 0, uncertain: 0, empty: 0, unrecognized: 0 };
+    type Review = { token: string; url: string; plan: PlannedField[]; rows: PreviewRow[] };
+    let review: Review | undefined;
+    let reviewTimer: ReturnType<typeof setTimeout> | undefined;
+    let requestedUntil = 0;
+
+    function discardReview() {
+      clearTimeout(reviewTimer);
+      review = undefined;
+    }
+
+    async function planPage() {
+      const url = window.location.href;
+      const currentDomain = normalizeDomain(window.location.hostname);
+      const { resume, memory, formEntries, domainPrefs, profileDomainPrefs } =
+        await loadFillContext(normalizeUrlForMemory(url), currentDomain);
+      const adapter = findAdapter(url);
+      const plan = await prepareFill(
+        document, resume ?? createEmptyResume('_', '_'), adapter, memory,
+        formEntries, domainPrefs, currentDomain, profileDomainPrefs, skipSensitive,
+      );
+      if (url !== window.location.href) throw new Error('Page changed');
+      return { plan, url, adapter, currentDomain, resume, formEntries };
+    }
+
+    async function handleFill(confirmed?: { review: Review; edits: FillEdit[] }): Promise<FillResult> {
+      discardReview();
+      const { plan, url, adapter, currentDomain, resume, formEntries } = await planPage();
+      if (confirmed && (confirmed.review.url !== url ||
+        !validateEdits(confirmed.review.plan, confirmed.review.rows, plan, confirmed.edits))) {
+        throw new Error('Stale review');
+      }
       for (const p of mountedPickers) { try { p.unmount(); } catch { /* ignore */ } }
       mountedPickers = [];
       programmaticFill = true;
       try {
-        const currentDomain = normalizeDomain(window.location.hostname);
-        const { resume, memory, formEntries, domainPrefs, profileDomainPrefs } =
-          await loadFillContext(normalizeUrlForMemory(window.location.href), currentDomain);
         hasActive = !!resume;
-        const adapter = findAdapter(window.location.href);
-        const effectiveResume = resume ?? createEmptyResume('_', '_');
-        const result = await orchestrateFill(
-          document,
-          effectiveResume,
-          adapter,
-          memory,
-          formEntries,
-          domainPrefs,
-          currentDomain,
-          profileDomainPrefs,
-          skipSensitive,
-        );
+        const result = await applyFillPlan(plan, adapter, confirmed?.edits);
         applyFieldHighlights(result);
         const hits = result.formHits ?? [];
         if (hits.length > 0) {
@@ -140,7 +155,7 @@ export default defineContentScript({
           const element = it.element;
 
           if (it.source === 'form') {
-            const sig = computeSignatureFor(element);
+            const sig = it.formSignature ?? computeSignatureFor(element);
             const entry = formEntries[sig];
             if (!entry || entry.kind === 'checkbox' || entry.candidates.length < 2) continue;
 
@@ -211,8 +226,6 @@ export default defineContentScript({
         }
 
         return result;
-      } catch {
-        return empty;
       } finally {
         setTimeout(() => { programmaticFill = false; }, 120);
       }
@@ -503,6 +516,12 @@ export default defineContentScript({
         initialDraftCount,
         onPositionSave: savePosition,
         onFill: handleFill,
+        onPreview: async () => {
+          requestedUntil = Date.now() + 5000;
+          const response = await chrome.runtime.sendMessage({ type: 'OPEN_FILL_PREVIEW' }).catch(() => null);
+          if (!response?.ok) requestedUntil = 0;
+          return Boolean(response?.ok);
+        },
         onRestoreDraft: () => restoreDraftInternal(true),
         onRestoreDraftOnly: () => restoreDraftInternal(false),
         onDeleteDraft: deleteCurrentDraft,
@@ -523,7 +542,10 @@ export default defineContentScript({
       toolbar = newToolbar;
       if (pageDirty) toolbar.setDirty(true);
       cleanupObservers?.();
-      cleanupObservers = observeFormChanges(ctx, handleFill, () => {
+      cleanupObservers = observeFormChanges(ctx, () => {
+        void syncDraftToCapsule().catch(() => {});
+      }, () => {
+        discardReview();
         pageDirty = false;
         toolbar?.setDirty(false);
         popupResult = null;
@@ -592,14 +614,42 @@ export default defineContentScript({
         resumeId?: string;
         alsoFill?: boolean;
         index?: number;
+        token?: string;
+        edits?: FillEdit[];
       },
       _sender: chrome.runtime.MessageSender,
       sendResponse: (response: unknown) => void,
     ): true | void => {
-      if (message?.type === 'TRIGGER_FILL') {
+      if (message?.type === 'PREVIEW_FILL') {
         (async () => {
+          discardReview();
+          const { plan, url } = await planPage();
+          const rows = previewRows(plan);
+          const token = crypto.getRandomValues(new Uint32Array(4)).join('-');
+          review = { token, url, plan, rows };
+          reviewTimer = setTimeout(discardReview, 5 * 60_000);
+          sendResponse({ ok: true, data: { token, rows, host: location.host } });
+        })().catch(() => sendResponse({ ok: false }));
+        return true;
+      }
+      if (message?.type === 'CANCEL_FILL') {
+        if (review?.token === message.token) discardReview();
+        sendResponse({ ok: true });
+        return;
+      }
+      if (message?.type === 'TRIGGER_FILL' || message?.type === 'APPLY_FILL') {
+        (async () => {
+          let confirmed;
+          if (message.type === 'APPLY_FILL') {
+            if (!review || review.token !== message.token || !message.edits) {
+              sendResponse({ ok: false, stale: true });
+              return;
+            }
+            confirmed = { review, edits: message.edits };
+            discardReview();
+          }
           await ensureMounted();
-          const result = await handleFill();
+          const result = await handleFill(confirmed);
           popupResult = result;
           toolbar?.setFillResult(result);
           sendResponse({ ok: true, data: summarizeFill(result) });
@@ -658,6 +708,7 @@ export default defineContentScript({
             sendResponse({
               ok: true,
               data: {
+                openPreview: requestedUntil > Date.now(),
                 reason: g.reason,
                 fieldCount: g.fieldCount,
                 hasInputs: countFormElements() > 0,
@@ -667,6 +718,7 @@ export default defineContentScript({
                 isDirty: pageDirty,
               },
             });
+            requestedUntil = 0;
           })
           .catch(() => sendResponse({ ok: false }));
         return true;
@@ -684,6 +736,7 @@ export default defineContentScript({
     chrome.runtime.onMessage.addListener(messageListener);
 
     ctx.onInvalidated(() => {
+      discardReview();
       clearTimeout(autoDraftTimer);
       document.removeEventListener('input', onUserFormEdit, true);
       document.removeEventListener('change', onUserFormEdit, true);

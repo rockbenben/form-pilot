@@ -27,6 +27,7 @@ export interface ToolbarMountOptions {
   initialDraftCount?: number | null;
   onPositionSave: (pos: { x: number; y: number }) => void;
   onFill: () => Promise<FillResult>;
+  onPreview?: () => Promise<boolean>;
   onRestoreDraft: () => Promise<{ filled: number; total: number }>;
   onRestoreDraftOnly: () => Promise<{ filled: number; total: number }>;
   onDeleteDraft: () => Promise<void>;
@@ -230,6 +231,8 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
       fillResult = result;
       draftCount = null;
       showResult = result.uncertain + result.empty > 0;
+    } catch {
+      toast = { message: t('popup.fill.error'), variant: 'error' };
     } finally {
       filling = false;
       render();
@@ -427,6 +430,21 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
         title: t('toolbar.fill'),
         onClick: (e) => { e.stopPropagation(); void doFill(); },
       }, svgIcon('bolt', 14), h('span', undefined, filling ? t('popup.filling') : t('toolbar.fill'))));
+    }
+
+    const openPreview = opts.onPreview;
+    if (openPreview) {
+      bar.append(h('button', {
+        type: 'button', className: 'fp-icon-btn', disabled: filling,
+        title: t('preview.open'), 'aria-label': t('preview.open'),
+        onClick: async (e) => {
+          e.stopPropagation();
+          if (!await openPreview()) {
+            toast = { message: t('preview.failed'), variant: 'warn' };
+            render();
+          }
+        },
+      }, svgIcon('edit', 15)));
     }
 
     if (dirty && !showingDraft) {

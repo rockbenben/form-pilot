@@ -19,6 +19,8 @@ import { sectionForResumePath } from '@/lib/ui/resume-section';
 import { listFormEntries } from '@/lib/storage/candidate-store';
 import { openDocumentReview } from '@/lib/import/document-transfer';
 import { fileKind, importBackupFile, importErrorKey } from '@/lib/import/import-file';
+import FillPreview from '@/components/popup/FillPreview';
+import type { PreviewRow, FillEdit } from '@/lib/engine/fill-plan';
 import DropImportZone from '@/components/popup/DropImportZone';
 import {
   STATUS_ICON,
@@ -72,6 +74,9 @@ function Popup() {
   const [activeResume, setActiveResume] = useState<Resume | null>();
   const [hasAnswers, setHasAnswers] = useState(false);
   const [switching, setSwitching] = useState(false);
+  const [preview, setPreview] = useState<{
+    tabId: number; token: string; rows: PreviewRow[]; host: string; error?: string;
+  } | null>(null);
   const [filling, setFilling] = useState(false);
   const [fillResult, setFillResult] = useState<FillSummary | null>(null);
   const [fillOutcome, setFillOutcome] = useState<Outcome | null>(null);
@@ -121,6 +126,7 @@ function Popup() {
           .catch(() => null);
         if (vis?.ok && vis.data) {
           setPageState('connected');
+          if (vis.data.openPreview) void openPreview(tab.id);
           setVisChecked(true);
           setHasInputs(Boolean(vis.data.hasInputs));
           if (typeof vis.data.fieldCount === 'number') setFieldCount(vis.data.fieldCount);
@@ -219,6 +225,52 @@ function Popup() {
       setImportError(t(importErrorKey(err)));
     } finally {
       setImporting(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!preview) return;
+    const cancel = () => {
+      void chrome.tabs.sendMessage(preview.tabId, { type: 'CANCEL_FILL', token: preview.token }).catch(() => {});
+    };
+    window.addEventListener('pagehide', cancel);
+    return () => {
+      window.removeEventListener('pagehide', cancel);
+      cancel();
+    };
+  }, [preview?.token]);
+
+  async function openPreview(tabId = activeTabId) {
+    if (tabId == null || profileBusy) return;
+    setFilling(true);
+    setFillOutcome(null);
+    setSaveOutcome(null);
+    try {
+      const res = await chrome.tabs.sendMessage(tabId, { type: 'PREVIEW_FILL' });
+      if (!res?.ok || !Array.isArray(res.data?.rows)) throw new Error('No preview');
+      setPreview({ tabId, ...res.data });
+    } catch {
+      setPreview(null);
+      handleConnectionFailure(() => openPreview(tabId), 'fill');
+    } finally {
+      setFilling(false);
+    }
+  }
+
+  async function applyPreview(edits: FillEdit[]) {
+    if (!preview || profileBusy || !edits.length) return;
+    setFilling(true);
+    try {
+      const res = await chrome.tabs.sendMessage(preview.tabId, {
+        type: 'APPLY_FILL', token: preview.token, edits,
+      });
+      if (!res?.ok || !res.data) throw new Error('Invalid preview');
+      setFillResult(res.data);
+      setPreview(null);
+    } catch {
+      setPreview({ ...preview, error: t('preview.stale') });
+    } finally {
+      setFilling(false);
     }
   }
 
@@ -366,12 +418,35 @@ function Popup() {
   }
 
   if (activeResume === undefined) return null;
+  if (preview) return (
+    <FillPreview
+      key={preview.token}
+      rows={preview.rows}
+      host={preview.host}
+      busy={profileBusy}
+      error={preview.error}
+      onCancel={() => setPreview(null)}
+      onRefresh={() => openPreview(preview.tabId)}
+      onApply={applyPreview}
+    />
+  );
 
   const stats = activeResume ? countFields(activeResume) : null;
-  const isEmpty = !stats?.filled && !hasAnswers && !draftCount;
+  const isEmpty = !fillResult && !stats?.filled && !hasAnswers && !draftCount;
   const canRemember = pageState === 'connected' && filledCount > 0;
   const canSyncFromPage = canRemember && fieldCount > 0;
   const primaryAction = 'fp-focus w-full min-h-11 px-4 py-2 rounded-xl text-sm font-semibold transition-colors bg-primary hover:bg-primary-hover text-on-primary shadow-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-70 disabled:cursor-wait';
+  const previewButton = (primary: boolean) => (
+    <button
+      type="button"
+      onClick={() => openPreview()}
+      disabled={profileBusy || activeTabId === null}
+      className={primary ? primaryAction : 'fp-focus w-full inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold text-link hover:bg-tint disabled:opacity-60'}
+    >
+      <EditIcon size={15} />
+      {t('preview.open')}
+    </button>
+  );
   const attention = fillResult ? fillResult.uncertain + fillResult.empty : 0;
   const resultTotal = fillResult ? fillResult.filled + fillResult.uncertain + fillResult.empty : 0;
   const attentionItems = fillResult?.attentionItems ?? [];
@@ -457,6 +532,7 @@ function Popup() {
                   <span className="rounded-md bg-on-primary/20 px-1.5 text-xs tabular-nums">{filledCount}</span>
                 </button>
               )}
+              {hasInputs && previewButton(false)}
               {canSyncFromPage && (
                 <button
                   type="button"
@@ -588,6 +664,7 @@ function Popup() {
                 </div>
               )}
 
+              {previewButton(false)}
               {fillResult.empty > 0 && (
                 <button
                   type="button"
@@ -621,19 +698,19 @@ function Popup() {
                   >
                     {t('capsule.refill')}
                   </button>
+                  {previewButton(false)}
                 </>
               ) : (
                 <>
+                  {previewButton(true)}
                   <button
                     type="button"
                     onClick={handleFill}
                     disabled={profileBusy}
-                    className={`fp-focus w-full h-11 px-4 rounded-xl text-sm font-semibold transition-colors
-                      bg-primary hover:bg-primary-hover text-on-primary shadow-xs inline-flex items-center justify-center gap-1.5
-                      ${profileBusy ? 'opacity-70 cursor-wait' : ''}`}
+                    className="fp-focus mt-1.5 w-full py-2 rounded-lg text-xs font-medium text-ink2 hover:text-link hover:bg-sunken inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                   >
-                    <BoltIcon size={15} />
-                    {filling ? t('popup.filling') : t('popup.fill')}
+                    <BoltIcon size={14} />
+                    {t('preview.quick')}
                   </button>
                   {visChecked && !saveOutcome && fieldCount === 0 && (!hasInputs || filledCount > 0) && (
                     <p className="mt-2 text-xs text-ink2 leading-relaxed">

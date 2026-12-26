@@ -18,7 +18,7 @@ export interface ScannedItem {
   signals?: ElementSignals;
 }
 
-const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'reset', 'button', 'image', 'file']);
+const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'reset', 'button', 'image', 'file', 'password']);
 
 export async function scanFields(
   doc: Document,
@@ -70,12 +70,8 @@ export async function scanFields(
     }
 
     if (!m || m.confidence < 0.5) {
-      const label =
-        el.getAttribute('aria-label')
-        ?? el.getAttribute('placeholder')
-        ?? el.getAttribute('name')
-        ?? el.getAttribute('id')
-        ?? '';
+      const label = signals.labelText || signals.ariaLabel || signals.placeholder ||
+        signals.title || signals.nameAttr || signals.idAttr || el.getAttribute('autocomplete') || '';
       items.push({
         element: el,
         resumePath: '',

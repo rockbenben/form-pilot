@@ -8,6 +8,7 @@ export async function runMemoryPhase(
   _doc: Document,
   items: ScannedItem[],
   entries: PageMemoryEntry[],
+  write: typeof fillElement = fillElement,
 ): Promise<number> {
   if (entries.length === 0) return 0;
 
@@ -26,8 +27,9 @@ export async function runMemoryPhase(
     const target = unrecognizedBySignature.get(entry.signature)?.[entry.index];
     if (!target) continue;
     const inputType = detectElementKind(target.element) ?? entry.kind;
+    if (inputType !== entry.kind) continue;
     try {
-      if (await fillElement(target.element, entry.value, inputType)) {
+      if (await write(target.element, entry.value, inputType)) {
         target.status = 'recognized';
         target.source = 'memory';
         target.resumePath = '(memory)';

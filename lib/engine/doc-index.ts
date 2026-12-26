@@ -121,7 +121,7 @@ export function indexDocument(root: Document | Element): DocumentIndex {
 
     const forAttr = el.getAttribute('for');
     if (forAttr && !forMap.has(forAttr)) {
-      const txt = el.textContent?.trim();
+      const txt = textWithoutControls(el);
       if (txt) forMap.set(forAttr, txt);
     }
 
@@ -165,11 +165,16 @@ function isChoiceInput(el: Element): boolean {
   return type === 'radio' || type === 'checkbox';
 }
 
-function findGroupHeadingIndexed(el: Element, hasControl: WeakSet<Element>): string {
+function containsControl(el: Element, index?: DocumentIndex): boolean {
+  return index ? index.hasControl.has(el) : !!el.querySelector('input,select,textarea,[contenteditable]');
+}
+
+function findGroupHeadingIndexed(el: Element, index?: DocumentIndex): string {
+  const choice = isChoiceInput(el);
   let cur: Element | null = el;
   for (let depth = 0; depth < 5 && cur; depth++) {
     const parent: Element | null = cur.parentElement;
-    if (parent?.tagName === 'FIELDSET') {
+    if (choice && parent?.tagName === 'FIELDSET') {
       for (let c = parent.firstElementChild; c; c = c.nextElementSibling) {
         if (c.tagName === 'LEGEND') {
           const text = c.textContent?.trim();
@@ -180,7 +185,8 @@ function findGroupHeadingIndexed(el: Element, hasControl: WeakSet<Element>): str
     }
     let sib = cur.previousElementSibling;
     while (sib) {
-      if (SKIP_HEADING_TAGS.has(sib.tagName) || hasControl.has(sib)) {
+      if (SKIP_HEADING_TAGS.has(sib.tagName) || sib.tagName === 'LEGEND' || containsControl(sib, index) || sib.hasAttribute('for')) {
+        if (!choice) return '';
         sib = sib.previousElementSibling;
         continue;
       }
@@ -219,7 +225,7 @@ function findSingleFieldFormHeading(formItem: Element): string {
   return '';
 }
 
-function findFormItemLabelIndexed(el: Element, hasControl: WeakSet<Element>): string | null {
+function findFormItemLabelIndexed(el: Element, index?: DocumentIndex): string | null {
   let cur: Element | null = el.parentElement;
   let sawFormItem = false;
   for (let depth = 0; depth < 16 && cur && cur.tagName !== 'BODY' && cur.tagName !== 'FORM'; depth++) {
@@ -230,7 +236,7 @@ function findFormItemLabelIndexed(el: Element, hasControl: WeakSet<Element>): st
       const candidates = cur.querySelectorAll(FORM_ITEM_LABEL_SELECTOR);
       for (let i = 0; i < candidates.length; i++) {
         const cand = candidates[i];
-        if (cand === el || cand.contains(el) || hasControl.has(cand)) continue;
+        if (cand === el || cand.contains(el) || cand.hasAttribute('for') || containsControl(cand, index)) continue;
         if (cand.querySelector('button')) continue;
         const text = cand.textContent?.trim();
         if (text && text.length > 0 && text.length <= 60) return text;
@@ -240,7 +246,7 @@ function findFormItemLabelIndexed(el: Element, hasControl: WeakSet<Element>): st
       while (branch && branch.parentElement !== cur) branch = branch.parentElement;
       let sib = branch?.previousElementSibling ?? null;
       while (sib) {
-        if (!SKIP_HEADING_TAGS.has(sib.tagName) && !hasControl.has(sib) && !sib.querySelector('button')) {
+        if (!SKIP_HEADING_TAGS.has(sib.tagName) && !sib.hasAttribute('for') && !containsControl(sib, index) && !sib.querySelector('button')) {
           const text = sib.textContent?.trim();
           if (text && text.length > 0 && text.length <= 60) return text;
         }
@@ -257,22 +263,30 @@ function findFormItemLabelIndexed(el: Element, hasControl: WeakSet<Element>): st
   return sawFormItem ? '' : null;
 }
 
-export function findLabelTextIndexed(el: Element, index: DocumentIndex): string {
+function fieldLabel(el: Element, index?: DocumentIndex): string {
   const id = el.getAttribute('id');
   const choice = isChoiceInput(el);
   const isRadio = choice && (el.getAttribute('type') ?? '').toLowerCase() === 'radio';
 
   if (choice) {
-    const group = findGroupHeadingIndexed(el, index.hasControl);
+    const group = findGroupHeadingIndexed(el, index);
     if (group) return group;
     if (isRadio) {
-      const itemLabel = findFormItemLabelIndexed(el, index.hasControl);
+      const itemLabel = findFormItemLabelIndexed(el, index);
       if (itemLabel) return itemLabel;
     }
   }
 
+  const ids = el.getAttribute('aria-labelledby')?.trim();
+  if (ids) {
+    const parts = ids.split(/\s+/).map((key) => el.ownerDocument.getElementById(key));
+    const text = parts.map((part) => part && part !== el ? textWithoutControls(part) : '').filter(Boolean).join(' ');
+    if (text) return text;
+  }
+
   if (id) {
-    const mapped = index.forMap.get(id);
+    const label = index ? null : el.ownerDocument.querySelector('[for="' + cssEscape(id) + '"]');
+    const mapped = label ? textWithoutControls(label) : index?.forMap.get(id);
     if (mapped) return mapped;
   }
 
@@ -285,29 +299,44 @@ export function findLabelTextIndexed(el: Element, index: DocumentIndex): string 
     p = p.parentElement;
   }
 
-  let sibling = el.previousSibling;
-  while (sibling) {
-    if (sibling.nodeType === 1 && (sibling as Element).tagName === 'LABEL') {
-      const txt = sibling.textContent?.trim();
-      if (txt) return txt;
-    }
-    sibling = sibling.previousSibling;
+  if (el.getAttribute('aria-label')?.trim()) return '';
+
+  const sibling = el.previousElementSibling;
+  if (sibling?.tagName === 'LABEL' && !sibling.hasAttribute('for') && !containsControl(sibling, index)) {
+    const txt = textWithoutControls(sibling);
+    if (txt) return txt;
   }
 
   if (!choice) {
-    const itemLabel = findFormItemLabelIndexed(el, index.hasControl);
+    const itemLabel = findFormItemLabelIndexed(el, index);
     if (itemLabel !== null) return itemLabel;
-    const group = findGroupHeadingIndexed(el, index.hasControl);
+    const group = findGroupHeadingIndexed(el, index);
     if (group) return group;
   }
 
   return '';
 }
 
-export function computeSignatureIndexed(el: Element, index: DocumentIndex, rawLabel?: string): string {
+export const OTHER_PERSON = /紧急联系|备用联系|监护人|家长|推荐人|配偶|亲属|父亲|母亲|emergency|guardian|parent|referee|spouse|alternate contact/i;
+
+export function findLabelTextIndexed(el: Element, index?: DocumentIndex): string {
+  const label = fieldLabel(el, index);
+  const legend = el.closest('fieldset')?.querySelector(':scope > legend')?.textContent?.trim();
+  if (OTHER_PERSON.test(label)) return label;
+  const group = [legend, el.getAttribute('name'), el.id].find(value => value && OTHER_PERSON.test(value));
+  if (!group) return label;
+  const field = label || el.getAttribute('aria-label') || el.getAttribute('placeholder');
+  return field && !OTHER_PERSON.test(field) ? group + ' ' + field : field || group;
+}
+
+export function computeSignatureIndexed(el: Element, index?: DocumentIndex, rawLabel?: string): string {
   const labelText = rawLabel ?? findLabelTextIndexed(el, index);
   const placeholder = el.getAttribute('placeholder') ?? '';
   const aria = el.getAttribute('aria-label') ?? '';
+  if (!labelText && !placeholder && !aria) {
+    const identity = el.getAttribute('title') || el.getAttribute('name') || el.id || el.getAttribute('autocomplete');
+    if (identity) return hashSignatureParts('metadata:' + identity, '', '');
+  }
   return hashSignatureParts(labelText, placeholder, aria);
 }
 

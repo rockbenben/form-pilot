@@ -9,10 +9,10 @@ export const PATTERNS: Record<string, RegExp[]> = {
   // ─── Basic Info ─────────────────────────────────────────────────────────────
 
   'basic.name': [
-    /^(full[\s_-]?name|your[\s_-]?name|applicant[\s_-]?name)$/i,
+    /^(full[\s_-]?name|contact[\s_-]?name|your[\s_-]?name|applicant[\s_-]?name)$/i,
     /\b(full[\s_-]?name|real[\s_-]?name)\b/i,
-    /^(姓名|真实姓名|申请人姓名|名字)$/,
-    /姓\s*名/,
+    /^(姓名|真实姓名|申请人姓名|名字|联系人|收件人|收货人)$/,
+    /(?<!英文)姓\s*名/,
   ],
 
   'basic.nameEn': [
@@ -77,9 +77,8 @@ export const PATTERNS: Record<string, RegExp[]> = {
   ],
 
   'basic.location': [
-    /\b(location|city|address|current[\s_-]?city|residence)\b/i,
-    /现居|所在城市|居住地|居住城市|工作城市|目前城市|期望地点|意向地点|工作地点|感兴趣.*地点|城市|地址/,
-    /居住地址/,
+    /\b(location|city|current[\s_-]?city|residence)\b/i,
+    /现居|所在城市|居住地|居住城市|工作城市|目前城市|期望地点|意向地点|工作地点|感兴趣.*地点|城市/,
   ],
 
   'basic.avatar': [
@@ -111,7 +110,7 @@ export const PATTERNS: Record<string, RegExp[]> = {
   // 优势亮点 (猎聘) — the same section under four names.
   'basic.summary': [
     /\b(summary|self[\s_-]?(evaluation|introduction|assessment)|about[\s_-]?me|personal[\s_-]?statement)\b/i,
-    /(selfAssess|selfEvaluation|advantage)/i,
+    /\b(selfAssess|selfEvaluation|advantage)\b/i,
     // 猎聘's editor gives this textarea no label at all — the only signals are
     // id=selfAssess and a placeholder reading 「请简要描述你的职业优势…」.
     // 51job's 个人优势 placeholder reads 「介绍自己，说明自己的最大优势，让企业看到你的闪光点」.
@@ -252,12 +251,12 @@ export const PATTERNS: Record<string, RegExp[]> = {
   // compound resolver reads that pair. The explicit wordings below cover boards
   // that spell it out on a single line.
   'projects.startDate': [
-    /(project[\s_-]?start)/i,
+    /\b(project[\s_-]?start)\b/i,
     /项目开始时间|项目起始时间|项目开始日期/,
   ],
 
   'projects.endDate': [
-    /(project[\s_-]?end)/i,
+    /\b(project[\s_-]?end)\b/i,
     /项目结束时间|项目完成时间|项目结束日期/,
   ],
 

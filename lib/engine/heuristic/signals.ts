@@ -1,5 +1,4 @@
 import type { InputType } from '@/lib/engine/adapters/types';
-import { findLabelText as captureFindLabelText } from '@/lib/capture/signature';
 import { findLabelTextIndexed, isCustomSelectSelection, type DocumentIndex } from '@/lib/engine/doc-index';
 
 export interface ElementSignals {
@@ -54,7 +53,8 @@ export function detectInputType(el: Element): InputType {
 
 export function normaliseLabel(s: string): string {
   return s
-    .replace(/[（(]\s*(选填|可选|非必填|optional)\s*[）)]/giu, '')
+    .replace(/[【\[（(]\s*(必填项?|选填|可选|非必填|optional|required)\s*[）)】\]]/giu, '')
+    .replace(/\s+(optional|required|必填项?|选填)\s*$/iu, '')
     .replace(/[\s*＊:：]+$/u, '')
     .replace(/^[\s*＊]+/u, '')
     .trim();
@@ -79,6 +79,11 @@ function isAfterRangeSeparator(el: Element): boolean {
 export function findSurroundingText(el: Element): string | null {
   let sibling = el.previousSibling;
   while (sibling) {
+    if (sibling.nodeType === 1) {
+      const previous = sibling as Element;
+      if (previous.matches('label[for],input,select,textarea,button,form,script,style') ||
+          previous.querySelector('input,select,textarea,[contenteditable]')) return null;
+    }
     const text = sibling.textContent?.trim();
     if (text) return text;
     sibling = sibling.previousSibling;
@@ -87,7 +92,7 @@ export function findSurroundingText(el: Element): string | null {
 }
 
 export function extractSignals(el: Element, index?: DocumentIndex, rawLabel?: string): ElementSignals {
-  const raw = rawLabel ?? (index ? findLabelTextIndexed(el, index) : captureFindLabelText(el));
+  const raw = rawLabel ?? findLabelTextIndexed(el, index);
   const norm = raw ? normaliseLabel(raw) : '';
   const placeholder =
     el.getAttribute('placeholder')

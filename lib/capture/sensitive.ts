@@ -4,6 +4,8 @@ const SENSITIVE_PATTERNS: RegExp[] = [
   /bank.?card/i,     // covers bankcard, bank-card, bank_card, bankCard
   /银行卡/,
   /captcha/i,
+  /(?:^|[\s_-])(?:otp|cvv|cvc|ssn)(?:$|[\s_-])/i,
+  /one[\s_-]*time[\s_-]*(?:code|password)|verification[\s_-]*code|credit[\s_-]*card|card[\s_-]*(?:number|security)|安全码|动态码/i,
   /verify.?code/i,
   /验证码/,
   /password/i,
