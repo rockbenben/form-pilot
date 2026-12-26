@@ -21,6 +21,7 @@ export interface RestoreOptions {
   marker?: string;
   /** Ignore empty non-checkbox fields and unchecked checkboxes that are already unchecked. */
   skipEmpty?: boolean;
+  canRestore?: (element: Element) => boolean;
 }
 
 export interface RestoreResult {
@@ -219,7 +220,7 @@ export function restoreFields(
     if (opts.skipEmpty && isLegacyEmptyField(f)) continue;
 
     const el = resolveTargetElement(doc, f, getGroups);
-    if (!el) { missing++; continue; }
+    if (!el || (opts.canRestore && !opts.canRestore(el))) { missing++; continue; }
 
     if (opts.skipEmpty && f.kind === 'checkbox' && f.value !== 'true' && !(el as HTMLInputElement).checked) {
       continue;
@@ -256,7 +257,7 @@ export async function restoreFieldsAsync(
     if (opts.skipEmpty && isLegacyEmptyField(f)) continue;
 
     const el = resolveTargetElement(doc, f, getGroups);
-    if (!el) { missing++; continue; }
+    if (!el || (opts.canRestore && !opts.canRestore(el))) { missing++; continue; }
 
     if (opts.skipEmpty && f.kind === 'checkbox' && f.value !== 'true' && !(el as HTMLInputElement).checked) {
       continue;

@@ -211,3 +211,18 @@ it('lets a selected automatic suggestion be remembered for this site without res
     { id: 5, value: 'Alex' },
   ]);
 });
+
+it('explains the evidence and excludes existing and cleared controls from bulk selection', async () => {
+  const { all, checks, onApply, submit } = await preview([
+    { ...name, selected: false, evidence: { level: 'high', reason: 'learned', site: 'https://prior.test', common: 2, overlap: 75 } },
+    meal, { ...name, id: 5, selected: false, skipBulk: true },
+  ]);
+  expect(host.textContent).toContain(t('match.high'));
+  expect(host.textContent).toContain(t('match.learned'));
+  expect(host.textContent).toContain(t('match.overlap', { n: 2, pct: 75 }));
+  expect(host.textContent).toContain('https://prior.test');
+  act(() => all.click());
+  expect(checks.map(c => c.checked)).toEqual([true, false, false]);
+  act(() => submit.click());
+  expect(onApply).toHaveBeenCalledWith([{ id: 4, value: 'Alex' }]);
+});

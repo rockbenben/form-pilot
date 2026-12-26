@@ -12,6 +12,8 @@ export interface FillEdit {
 }
 
 export interface MatchInfo {
+  evidence?: import('./match-evidence').MatchEvidence;
+  skipBulk?: boolean;
   binding?: string;
   remembered?: boolean;
   shared?: boolean;
@@ -33,6 +35,7 @@ export interface PlannedField {
   scan: ScannedItem;
   match?: MatchInfo;
   protected?: boolean;
+  ask?: boolean;
   value: string;
   options?: FillOptions;
   choices?: ChoiceElement[];
@@ -64,7 +67,7 @@ export function checkboxValue(value: string) {
 
 export function previewRows(plan: PlannedField[]): PreviewRow[] {
   const rows: PreviewRow[] = [];
-  plan.forEach(({ scan, value, choices, options, match, protected: blocked }, id) => {
+  plan.forEach(({ scan, value, choices, options, match, ask, protected: blocked }, id) => {
     const { element, inputType: kind, source, label } = scan;
     if (blocked || !editable(element, kind)) return;
     const uncertain = source === 'heuristic' && scan.confidence < 0.8 && Boolean(value);
@@ -84,7 +87,7 @@ export function previewRows(plan: PlannedField[]): PreviewRow[] {
     }
     rows.push({
       ...match, id, label, source, kind, current, uncertain, options: items, value: suggestion,
-      selected: Boolean(suggestion.trim()) && !current && !uncertain && kind !== 'checkbox',
+      selected: !match?.skipBulk && !ask && Boolean(suggestion.trim()) && !current && !uncertain && kind !== 'checkbox',
     });
   });
   return rows;
@@ -114,6 +117,7 @@ export function validateEdits(original: PlannedField[], rows: PreviewRow[], fres
 
 export async function applyFillPlan(
   plan: PlannedField[], adapter: PlatformAdapter | null, edits?: FillEdit[],
+  canWrite?: (element: Element) => boolean,
 ): Promise<FillResult> {
   const selected = edits && new Map(edits.map(e => [e.id, e.value]));
   const items: FillResultItem[] = [];
@@ -126,6 +130,7 @@ export async function applyFillPlan(
     if (selected && !selected.has(id)) continue;
     const { scan, choices, profileHit, formHit } = field;
     const { element, label, source, resumePath, inputType, confidence } = scan;
+    if ((!selected && field.ask) || (canWrite && !canWrite(element))) continue;
     const edit = selected?.get(id);
     const choice = choices && edit !== undefined ? choices[Number(edit)] : field.options?.choice;
     const value = choice ? choiceLabel(choice) : edit ?? field.value;

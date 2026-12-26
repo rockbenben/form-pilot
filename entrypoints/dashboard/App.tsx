@@ -35,7 +35,7 @@ const REPO_URL = 'https://github.com/rockbenben/form-pilot';
 
 function resolveTabFromHash(rawHash: string): { tab: TopTab; anchor?: string; openImport?: boolean } {
   if (rawHash === 'import') return { tab: 'profile', openImport: true };
-  if (rawHash === 'rules') return { tab: 'rules' };
+  if (rawHash === 'rules' || rawHash === 'autofill') return { tab: 'rules' };
   if (rawHash === 'settings') return { tab: 'settings' };
   if (rawHash === 'savedPages' || rawHash === 'memory') return { tab: 'memory' };
   if (PROFILE_SECTIONS.has(rawHash)) return { tab: 'profile', anchor: rawHash };
@@ -200,7 +200,7 @@ function Dashboard() {
       ]);
 
       if (revision !== loadRevisionRef.current) return;
-      if (all.length === 0 && (startedWithImport || window.location.hash === '#rules')) {
+      if (all.length === 0 && (startedWithImport || ['#rules', '#autofill'].includes(window.location.hash))) {
         setEmpty(true);
       } else if (all.length === 0) {
         const created = await createResume(t('resume.default'));

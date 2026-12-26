@@ -1,6 +1,6 @@
 import { ruleTargets, type FieldTarget, type MatchingRule } from '@/lib/storage/mapping-store';
 
-const STRONG_OVERLAP = 0.75;
+export const STRONG_OVERLAP = 0.75;
 
 /** A merge shares the source and enabled flag, never a target's scope or peers. */
 export function mappingVariants(rule: MatchingRule): MatchingRule[] {

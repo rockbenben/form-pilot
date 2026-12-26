@@ -147,11 +147,35 @@ Each profile keeps up to 250 form targets locally, including those in merged mat
 
 ### Save, remember, restore
 
-FormPilot has a `💾` button in the floating toolbar with three modes:
+After typing or correcting an answer, click **Review and save** in the toolbar. Check the values, deselect anything you want to omit and click **Save selected**. No profile is required. Turn off **Autofill empty fields on this site next time** to save without automatic filling.
 
-- **📝 Save Draft** — snapshots the whole page. Come back to the same URL any day in the next 30, click the badge, everything's back.
-- **↩️ Save to Profile** — pushes your manual corrections back into your profile, so next time it fills correctly everywhere.
-- **🧠 Remember This Page** — learns the answers. The same URL fills automatically next time. The same _questions_ on any other site also fill ("民族" on a new recruiter you've never used before).
+On return visits with the same profile, FormPilot matches field names and surrounding fields on the same origin. It skips populated, focused, manually cleared, sensitive and ambiguous fields. Native inputs, text areas and single-select menus are supported. Edit and confirm again to update an answer. Disable or delete the matching rule to stop reuse. Autofill permission stays on this device.
+
+The automatic draft setting works independently. Showing the toolbar solely to review edits does not start automatic draft storage.
+
+### Reuse answers across sites
+
+In **Review and save**, select **Allow similar forms on other sites to use the selected answers**. Select only information you are comfortable sharing with other websites. Existing site-only answers stay local to their original site until you edit and approve them again.
+
+Cross-site autofill requires an HTTPS destination, a matching field label, at least two other matching labels, at least 75% form overlap and one distinct usable answer. Identical values are grouped. For ambiguous matches, click **Choose answers** to inspect the source sites, choose a value or skip a field. Leave **Remember my choices on this site and autofill next time** checked to save a site-specific rule for each successful fill. Uncheck it for one-time use.
+
+When you remember a choice or confirm a matching manual entry with autofill enabled, an answer already approved for cross-site use can learn up to five form layouts on this device. Each layout is matched separately and stores field signatures only. One-time choices, skipped fields and automatic fills teach nothing. Turning off sharing clears the learned layouts for that answer.
+
+In the fill preview and **Choose answers**, each field shows a confidence level and the basis for the match. Cross-site matches can show the source site, number of other matching labels and form overlap. Overlap describes the similarity of the forms. It does not estimate the probability of a correct answer.
+
+After changing or clearing a filled field, open **Review and save** to compare each correction with the original value. Changes default to the current site. Confirming a clear blocks that field across forms on this site for the current profile. The original answer stays available elsewhere. Remove the restriction in **Autofill settings** to resume filling. Cancel to leave saved settings unchanged.
+
+### Manage autofill
+
+Open **Autofill settings** from the matching rules or saved answers page. Search by site, field or value, select individual answers or all visible results and review the values before enabling cross-site reuse. Turning sharing off keeps the original site's answer. Older choices lack a separate marker. Find and edit them by site in the full list.
+
+In **Sites and fields**, enter a site and set its default or choose a recognized field for an exception. For example, ask by default, autofill the invoice name and block the attendee count. Sites are matched by protocol, host and port. Removing an exception restores the site default. Automatic mode still requires permission and a reliable match. Settings and permissions are local to the current profile.
+
+### Match previously saved answers
+
+Open **Autofill settings** and review the suggested matches. Select clear matches in bulk, change individual fields or type a custom field name. Choose a value when there are several candidates. Supply the original site if it is missing. Resolve conflicts by changing the target or deselecting a row.
+
+Review the selected answers, sites and fields before confirming. Approval creates independent copies and rules, preserving original answers and existing rules. Matches based on a label alone require confirmation on other sites. You can turn off cross-site reuse later in the saved answers list.
 
 ### Multi-value fields (phone / email / anything you've answered more than one way)
 

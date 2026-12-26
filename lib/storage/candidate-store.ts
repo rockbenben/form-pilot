@@ -33,6 +33,8 @@ export type ProfileDomainPrefs = Record<string, Record<string, Record<string, st
 
 export interface FormEntry {
   signature: string;
+  /** Original saved answer behind an independent approved copy. */
+  linkedSignature?: string;
   kind: CapturedFieldKind;
   label: string;
   candidates: FieldCandidate[];
@@ -124,6 +126,8 @@ export function normalizeFormEntriesMap(raw: unknown): FormEntriesMap {
     if (candidates.length === 0) continue;
     out[sig] = {
       signature: sig,
+      ...(sig.startsWith('manual:linked:') && typeof item.linkedSignature === 'string' && item.linkedSignature
+        ? { linkedSignature: item.linkedSignature } : {}),
       kind: asCapturedFieldKind(item.kind),
       label: asString(item.label),
       candidates,
@@ -156,7 +160,7 @@ function candidateId(): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-function makeCandidate(
+export function makeCandidate(
   value: string,
   opts: { displayValue?: string; label?: string; lastUrl: string; hitCount: number; now?: number },
 ): FieldCandidate {
@@ -428,6 +432,7 @@ export function mergeFormEntries(incoming: FormEntriesMap): Promise<void> {
         all[sig] = {
           signature: sig,
           kind: entry.kind,
+          ...(entry.linkedSignature && { linkedSignature: entry.linkedSignature }),
           label: entry.label,
           candidates: entry.candidates.map((c) => ({ ...c })),
           pinnedId: entry.pinnedId && entry.candidates.some((c) => c.id === entry.pinnedId)
@@ -437,6 +442,7 @@ export function mergeFormEntries(incoming: FormEntriesMap): Promise<void> {
         continue;
       }
       if (!existing.label && entry.label) existing.label = entry.label;
+      if (!existing.linkedSignature && entry.linkedSignature) existing.linkedSignature = entry.linkedSignature;
       const usedIds = new Set(existing.candidates.map((c) => c.id));
       for (const c of entry.candidates) {
         const match = existing.candidates.find((e) => candidateMatches(e, c.value, c.displayValue));

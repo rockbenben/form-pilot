@@ -273,6 +273,9 @@ export default function SavedPagesSection() {
           </div>
         )}
 
+        {view === 'answers' && <a href="#autofill" className="fp-focus text-xs font-medium px-3 py-2 text-link bg-tint rounded-lg">
+          {t('policy.title')}
+        </a>}
         {view === 'answers' && sortedAnswers.length > 0 && (
           <button
             type="button"

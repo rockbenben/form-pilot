@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { mapFields } from '@/lib/engine/field-mappings';
 import { createEmptyResume } from '@/lib/storage/types';
 import { computeSignatureFor } from '@/lib/capture/signature';
 import { prepareFill, orchestrateFill } from '@/lib/engine/orchestrator';
@@ -148,4 +149,32 @@ it('displays the current option label and keeps it unchecked when the suggestion
   expect(row.current).toBe('普通餐');
   expect(row.options?.find(o => o.value === row.value)?.label).toBe('素食');
   expect(row.selected).toBe(false);
+});
+
+it('rechecks quick fill after prior changes and preserves data supplied on focus', async () => {
+  document.body.innerHTML = '<label>姓名<input id="a"></label><label>邮箱<input id="b"></label><label>所在城市<input id="c"></label>';
+  input('a').oninput = () => { input('b').value = 'page@example.org'; };
+  input('c').onfocus = () => { input('c').value = '上海'; };
+  const result = await applyFillPlan(await scan(), null, undefined, el => !(el as HTMLInputElement).value);
+  expect(result.filled).toBe(1);
+  expect(['a', 'b', 'c'].map(id => input(id).value)).toEqual(['张三', 'page@example.org', '上海']);
+});
+
+it('respects site restrictions and field exceptions during both preview and direct fill', async () => {
+  document.body.innerHTML = '<label>姓名<input id="a"></label><label>邮箱<input id="b"></label><label>所在城市<input id="c"></label>';
+  const site = 'https://form.test';
+  const base = await scan();
+  const { targets } = mapFields(base, [], [], site, 'p');
+  for (const preview of [false, true]) {
+    input('b').value = '';
+    const { plan } = mapFields(base, [], [], site, 'p', preview, [
+      { site, field: '', mode: 'ask' },
+      { site, field: targets.get(1)!.field, mode: 'auto' },
+      { site, field: targets.get(2)!.field, mode: 'never' },
+    ]);
+    expect(previewRows(plan).map(r => [r.id, r.selected])).toEqual([[0, false], [1, true]]);
+    expect((await applyFillPlan(plan, null)).filled).toBe(1);
+    expect(['a', 'b', 'c'].map(id => input(id).value)).toEqual(['', 'a@example.org', '']);
+    expect((await applyFillPlan(plan, null, [{ id: 2, value: '上海' }])).filled).toBe(0);
+  }
 });

@@ -307,6 +307,7 @@ function Popup() {
       if (tab?.id == null) throw new Error('no tab');
       const res = await chrome.tabs.sendMessage(tab.id, { type: 'TRIGGER_FILL' });
       if (!res?.ok || !res.data) throw new Error('no result');
+      if (res.reviewNeeded) return await openPreview(tab.id);
       setFillResult(res.data as FillSummary);
       setDraftCount(0);
     } catch {
@@ -358,6 +359,7 @@ function Popup() {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (tab?.id == null) throw new Error('no tab');
       const res = await chrome.tabs.sendMessage(tab.id, { type: 'TRIGGER_SAVE', save: 'smart' });
+      if (res?.reviewing) { window.close(); return; }
       if (res?.empty && typeof res.msg === 'string') {
         setSaveOutcome({ text: res.msg, kind: 'ok', info: true });
         return;

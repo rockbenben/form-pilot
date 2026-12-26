@@ -16,7 +16,9 @@ export interface RememberResult {
 
 export interface ToolbarController {
   setDraftCount: (count: number | null) => void;
-  setDirty: (dirty: boolean) => void;
+  setChoices: (count: number) => void;
+  setDirty: (dirty: boolean, count?: number) => void;
+  notify: (message: string, failed?: boolean) => void;
   closeResult: () => void;
   setFillResult: (result: FillResult | null) => void;
 }
@@ -31,6 +33,7 @@ export interface ToolbarMountOptions {
   onRestoreDraft: () => Promise<{ filled: number; total: number }>;
   onRestoreDraftOnly: () => Promise<{ filled: number; total: number }>;
   onDeleteDraft: () => Promise<void>;
+  onChoose?: () => void;
   onRemember: () => Promise<RememberResult>;
   onSyncProfile: () => Promise<{ ok: boolean; msg: string }>;
   onHidePage: () => void;
@@ -167,6 +170,8 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
   const pos = { ...opts.initialPosition };
   let draftCount: number | null = opts.initialDraftCount ?? null;
   let dirty = false;
+  let edits = 0;
+  let choices = 0;
   let filling = false;
   let saving = false;
   let fillResult: FillResult | null = null;
@@ -285,6 +290,7 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
     render();
     try {
       const res = await opts.onRemember();
+      if (!res.msg) return;
       if (res.ok) dirty = false;
       toast = {
         message: res.msg,
@@ -447,13 +453,25 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
       }, svgIcon('edit', 15)));
     }
 
-    if (dirty && !showingDraft) {
+    if (choices && opts.onChoose) {
+      const caption = t('toolbar.chooseAnswers', { n: choices });
       bar.append(
         h('span', { className: 'fp-divider', 'aria-hidden': 'true' }),
         h('button', {
-          type: 'button', className: 'fp-btn fp-btn-tint', disabled: saving, title: t('capsule.remember'),
+          type: 'button', className: 'fp-btn fp-btn-warn', title: caption, 'aria-haspopup': 'dialog',
+          onClick: e => { e.stopPropagation(); opts.onChoose?.(); },
+        }, svgIcon('edit', 14), h('span', undefined, caption)),
+      );
+    }
+
+    if (dirty && (!showingDraft || edits)) {
+      const caption = edits ? t('toolbar.manualReview', { n: edits }) : t('capsule.remember');
+      bar.append(
+        h('span', { className: 'fp-divider', 'aria-hidden': 'true' }),
+        h('button', {
+          type: 'button', className: 'fp-btn fp-btn-tint', disabled: saving, title: caption,
           onClick: (e) => { e.stopPropagation(); void doRemember(); },
-        }, svgIcon('bookmark', 13), h('span', undefined, saving ? t('status.saving') : t('capsule.remember'))),
+        }, svgIcon('bookmark', 13), h('span', undefined, saving && !edits ? t('status.saving') : caption)),
       );
     }
 
@@ -519,8 +537,18 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
       draftCount = count;
       render();
     },
-    setDirty(next) {
-      if (dirty === next) return;
+    notify(message, failed) {
+      toast = { message, variant: failed ? 'error' : 'success' };
+      render();
+    },
+    setChoices(count) {
+      if (choices === count) return;
+      choices = count;
+      render();
+    },
+    setDirty(next, count = 0) {
+      if (dirty === next && count === edits) return;
+      edits = count;
       dirty = next;
       render();
     },
@@ -540,7 +568,8 @@ export async function mountToolbar(options: ToolbarMountOptions): Promise<Mounte
 
   let view: MountedToolbar | null = null;
   let pendingDraft: number | null | undefined = options.initialDraftCount;
-  let pendingDirty: boolean | undefined;
+  let pendingChoices = 0;
+  let pendingDirty: [boolean, number?] | undefined;
 
   const ui = await createShadowRootUi(options.ctx, {
     name: 'formpilot-toolbar',
@@ -552,7 +581,8 @@ export async function mountToolbar(options: ToolbarMountOptions): Promise<Mounte
       ensureInjectStyles(container);
       view = createToolbarView(container, { ...options, t });
       if (pendingDraft !== undefined) view.setDraftCount(pendingDraft);
-      if (pendingDirty !== undefined) view.setDirty(pendingDirty);
+      view.setChoices(pendingChoices);
+      if (pendingDirty !== undefined) view.setDirty(...pendingDirty);
       return view;
     },
     onRemove(mountedView) {
@@ -565,7 +595,9 @@ export async function mountToolbar(options: ToolbarMountOptions): Promise<Mounte
   return {
     unmount: () => ui.remove(),
     setDraftCount(count) { pendingDraft = count; view?.setDraftCount(count); },
-    setDirty(d) { pendingDirty = d; view?.setDirty(d); },
+    setChoices(n) { pendingChoices = n; view?.setChoices(n); },
+    setDirty(d, n) { pendingDirty = [d, n]; view?.setDirty(d, n); },
+    notify(message, failed) { view?.notify(message, failed); },
     closeResult() { view?.closeResult(); },
     setFillResult(r) { view?.setFillResult(r); },
   };

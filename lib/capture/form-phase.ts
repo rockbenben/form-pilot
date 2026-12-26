@@ -30,6 +30,8 @@ export async function runFormPhase(
 
   const byLabel = new Map<string, string | null>();
   for (const [signature, entry] of Object.entries(entries)) {
+    // Manual answers are bound to their approved field by an explicit rule.
+    if (signature.startsWith('manual:')) continue;
     const key = normalizeCustomKey(entry.label || '');
     if (key.length < 2 || /^(?:备注|其他|说明|other|notes?|comments?)$/i.test(key)) continue;
     byLabel.set(key, byLabel.has(key) ? null : signature);

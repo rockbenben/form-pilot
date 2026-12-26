@@ -13,6 +13,7 @@ import {
 import type { Resume } from '@/lib/storage/types';
 import { DownloadIcon, HistoryIcon, SlidersIcon, UndoIcon } from '@/lib/ui/icons';
 import RepairDialog, { type RepairRequest } from './RepairDialog';
+import FillSettings from './FillSettings';
 import RuleHistory from './RuleHistory';
 import RuleTable, { type Selection } from './RuleTable';
 
@@ -43,6 +44,7 @@ export default function MappingRules({ resume, onExport }: { resume: Resume | nu
   const [failed, setFailed] = useState(false);
   const [unassigned, setUnassigned] = useState(false);
   const [selection, setSelection] = useState<Selection>();
+  const [showSettings, setShowSettings] = useState(window.location.hash === '#autofill');
   const [showHistory, setShowHistory] = useState(false);
   const [repair, setRepair] = useState<RepairRequest>();
   const [undoing, setUndoing] = useState(false);
@@ -148,6 +150,10 @@ export default function MappingRules({ resume, onExport }: { resume: Resume | nu
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setShowSettings(true)} aria-haspopup="dialog"
+            className="fp-focus inline-flex items-center gap-2 bg-tint text-link rounded-lg text-xs font-semibold px-3 py-2">
+            <SlidersIcon size={16} />{t('policy.title')}
+          </button>
           <button type="button" onClick={() => setShowHistory(true)} aria-haspopup="dialog"
             className="fp-focus inline-flex items-center gap-2 bg-canvas hover:bg-fill border border-line rounded-lg text-xs font-medium px-3 py-2">
             <HistoryIcon size={16} />{t('history.title')}
@@ -193,6 +199,12 @@ export default function MappingRules({ resume, onExport }: { resume: Resume | nu
             void refresh();
           }} />
       )}
+      {showSettings && <FillSettings key={profileId} profileId={profileId} entries={data.formEntries} rules={rules} catalog={catalog} refresh={refresh}
+        name={unassigned || !resume ? t('rules.unassigned') : resume.meta.name}
+        onClose={() => {
+          setShowSettings(false);
+          if (window.location.hash === '#autofill') window.history.replaceState(null, '', '#rules');
+        }} />}
       {showHistory && <RuleHistory profileId={profileId} name={unassigned || !resume ? t('rules.unassigned') : resume.meta.name}
         versions={history} catalog={catalog} onClose={() => setShowHistory(false)} refresh={refresh} />}
       {repair && <RepairDialog request={repair} onClose={() => setRepair(undefined)} onApply={commitRepair} />}

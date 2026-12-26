@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import type { PreviewRow, FillEdit } from '@/lib/engine/fill-plan';
 import type { MappingSource } from '@/lib/engine/mapping-sources';
+import { describeMatch } from '@/lib/ui/match-description';
 import { useI18n } from '@/lib/i18n';
 import { BookmarkIcon, CheckIcon, ChevronDownIcon, GlobeIcon, WarnIcon } from '@/lib/ui/icons';
 
@@ -51,6 +52,7 @@ export default function FillPreview({ rows, host, busy, error, sources = [], onF
   const groups = useMemo(() => sourceOptions(sources), [sources]);
   const available = draft.filter((item) => item.value.trim()).length;
   const selected = draft.filter((item) => item.selected);
+  const bulk = draft.filter((item, i) => item.value.trim() && !rows[i].current && !rows[i].skipBulk);
   const all = available > 0 && available === selected.length;
   const rescan = !!error || !rows.length;
 
@@ -88,10 +90,13 @@ export default function FillPreview({ rows, host, busy, error, sources = [], onF
               <input
                 type="checkbox"
                 className={checkbox}
-                disabled={busy || rescan || !available}
+                disabled={busy || rescan || (!bulk.length && !selected.length)}
                 checked={all}
                 ref={(el) => { if (el) el.indeterminate = !!selected.length && !all; }}
-                onChange={() => setDraft(draft.map((item) => ({ ...item, selected: !all && !!item.value.trim() })))}
+                onChange={() => {
+                  const clear = selected.length > 0 && bulk.every(item => item.selected);
+                  setDraft(draft.map(item => ({ ...item, selected: !clear && (item.selected || bulk.includes(item)) })));
+                }}
               />
               {t('preview.all')}
             </label>
@@ -120,6 +125,8 @@ export default function FillPreview({ rows, host, busy, error, sources = [], onF
           const current = row.kind === 'checkbox' && row.current
             ? t(row.current === 'true' ? 'preview.yes' : 'preview.no') : row.current;
           const manual = !mapping && (value !== row.value || !row.value);
+          const evidence = mapping || (manual && value) ? { level: 'high', reason: 'manual' } as const : row.evidence;
+          const description = evidence && describeMatch(evidence, t);
           const saved = row.source === 'memory' || row.source === 'form';
           const warning = row.uncertain && !mapping && !manual;
           const status = manual ? t('preview.manual') : saved ? t('preview.saved') : t('preview.profile');
@@ -177,6 +184,14 @@ export default function FillPreview({ rows, host, busy, error, sources = [], onF
                   <textarea {...control} dir="auto" rows={3} className="fp-input block resize-y" />
                 ) : (
                   <input {...control} dir="auto" type="text" />
+                )}
+                {description && (
+                  <div className="mt-1.5 text-xs text-ink2 wrap-anywhere">
+                    <span className={evidence?.level === 'low' ? 'text-warning' : 'text-link'}>{description.confidence}</span>
+                    {' · '}{description.basis}
+                    {description.detail && <div>{description.detail}</div>}
+                    {row.evidence?.site && evidence === row.evidence && <bdi dir="ltr">{row.evidence.site}</bdi>}
+                  </div>
                 )}
                 {row.current && (
                   <p id={`current-${row.id}`} className="mt-1 text-xs text-ink2 truncate" title={current}>{t('preview.current', { value: current })}</p>

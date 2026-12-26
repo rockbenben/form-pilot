@@ -96,7 +96,7 @@ export function mappingSources(ctx: FillContext, t: TranslateFn, doc: Document):
   for (const [signature, entry] of Object.entries(formEntries)) {
     const label = entry.label.trim();
     if (!label || isSensitiveLabel(label)) continue;
-    const selected = resolveCandidate(entry.candidates, entry.pinnedId, currentDomain, domainPrefs[signature] ?? {});
+    const selected = resolveCandidate(entry.candidates, entry.pinnedId, currentDomain, signature.startsWith('manual:') ? {} : domainPrefs[signature] ?? {});
     if (!selected) continue;
     const value = selected.displayValue?.trim() || selected.value;
     if (value.trim()) sources.push({

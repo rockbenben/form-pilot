@@ -13,6 +13,8 @@ const t = (key: string, vars?: Record<string, string | number>) => {
     'capsule.needsAttention': `${vars?.n ?? 0} 项待处理`,
     'capture.badge.restored': `已恢复 ${vars?.filled}/${vars?.total} 个字段`,
     'capture.badge.restored.none': '这一页的字段和草稿对不上，草稿还在',
+    'toolbar.chooseAnswers': `选择答案 (${vars?.n})`,
+    'toolbar.manualReview': `检查并保存 (${vars?.n})`,
     'toolbar.fill': '一键填写',
     'toolbar.close': '关闭',
     'toolbar.close.thisSite': '本站不再显示',
@@ -53,6 +55,32 @@ const baseProps = {
 };
 
 describe('unified capsule draft restore and receipt', () => {
+  it('keeps candidate selection separate from saving edits and restoring a draft', () => {
+    const onChoose = vi.fn();
+    view = createToolbarView(host, { ...baseProps, onChoose, onRestoreDraft: vi.fn() });
+    view.setDirty(true, 1);
+    view.setChoices(2);
+    buttonNamed('选择答案 (2)')!.click();
+    expect(onChoose).toHaveBeenCalledOnce();
+    view.setChoices(0);
+    expect(text()).not.toContain('选择答案');
+    expect(buttonNamed('检查并保存 (1)')).toBeTruthy();
+    expect(buttonNamed('恢复草稿 · 9 项')).toBeTruthy();
+  });
+
+  it('offers edit review alongside a draft and keeps the selection available after cancel', async () => {
+    const onRemember = vi.fn().mockResolvedValue({ ok: false, msg: '' });
+    view = createToolbarView(host, { ...baseProps, onRemember, onRestoreDraft: vi.fn() });
+    view.setDirty(true, 2);
+    buttonNamed('检查并保存 (2)')!.click();
+    await Promise.resolve();
+    expect(onRemember).toHaveBeenCalledTimes(1);
+    expect(buttonNamed('检查并保存 (2)')?.disabled).toBe(false);
+    expect(buttonNamed('恢复草稿 · 9 项')).toBeTruthy();
+    view.setDirty(false);
+    expect(text()).not.toContain('检查并保存');
+  });
+
   it('stays on screen after the draft restore receipt instead of timing out', async () => {
     vi.useFakeTimers();
     try {

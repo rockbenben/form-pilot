@@ -39,11 +39,14 @@ function fillText(el: HTMLInputElement | HTMLTextAreaElement, value: string): bo
     probe.value = value;
     if (!probe.value) return false;
   }
+  const beforeFocus = el.value;
   // Focus BEFORE mutating `.value`: React controlled widgets with an onFocus
   // state update (e.g. Ant Design TextArea on 猎聘) re-render on focus and
   // reset `.value` to the previous state if focus fires after setNativeValue.
   try { el.focus?.(); } catch { /* ignore */ }
   el.dispatchEvent(new FocusEvent('focus', { bubbles: true, cancelable: true }));
+  // A page may supply a default or restore an answer on focus.
+  if (el.value !== beforeFocus && el.value) return el.value === value;
   setNativeValue(el, value);
   const inputEvt = typeof InputEvent === 'function'
     ? new InputEvent('input', { bubbles: true, cancelable: true, data: value, inputType: 'insertText' })

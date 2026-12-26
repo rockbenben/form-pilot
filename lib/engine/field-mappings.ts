@@ -1,3 +1,5 @@
+import { fillMode, type FillPolicy } from '@/lib/storage/fill-policy';
+import { readElementValue } from '@/lib/capture/element-value';
 import type { FieldTarget, MatchingRule } from '@/lib/storage/mapping-store';
 import { addMappingLabels, sameTarget, updateMappings } from '@/lib/storage/mapping-store';
 import type { FillResult } from './adapters/types';
@@ -132,7 +134,7 @@ function optionValues(field: PlannedField, sources: MappingSource[]) {
   return values;
 }
 
-function bind(field: PlannedField, source?: MappingSource): PlannedField {
+export function bindMapping(field: PlannedField, source?: MappingSource): PlannedField {
   const { scan, choices } = field;
   const path = source?.path ?? (source?.formHit ? '(form)' : '');
   const choice = source && choices && matchChoice(choices, source.value, path);
@@ -151,22 +153,27 @@ function bind(field: PlannedField, source?: MappingSource): PlannedField {
 
 export function mapFields(
   plan: PlannedField[], sources: MappingSource[], rules: MatchingRule[],
-  site: string, profileId: string | null, preview = true,
+  site: string, profileId: string | null, preview = true, policies: FillPolicy[] = [],
 ) {
-  const targets = preview || rules.length ? formTargets(plan, site) : new Map<number, PageTarget>();
+  const targets = preview || rules.length || policies.length ? formTargets(plan, site) : new Map<number, PageTarget>();
   const catalog = new Map(sources.map(s => [s.id, s]));
+  const occupied = new WeakSet<Element>();
   const matched = new Map<number, MatchingRule>();
   const variants = rules.flatMap(mappingVariants);
   const fields = plan.map((field, id) => {
     if (field.protected) return field;
     const target = targets.get(id);
+    const mode = fillMode(policies, site, target?.field);
+    if (mode === 'never') return { ...field, protected: true, value: '' };
+    if (mode === 'ask') field = { ...field, ask: true };
+    if (target && readElementValue(field.scan.element)) occupied.add(field.scan.element);
     const rule = target && bestRule(target, variants);
     if (!rule && !preview) return field;
     if (rule) matched.set(id, rule);
     const key = rule?.sourceId ?? automaticSource(field);
     const source = catalog.get(key) ?? (rule && sources.find(s => s.profileHit &&
       s.profileHit.resumePath + ':' + s.profileHit.candidateId === key));
-    const result = rule ? bind(field, source) : { ...field };
+    const result = rule ? bindMapping(field, source) : { ...field };
     if (preview) {
       if (target?.label) result.scan = { ...result.scan, label: target.label };
       result.match = {
@@ -179,7 +186,7 @@ export function mapFields(
     }
     return result;
   });
-  return { plan: fields, sources, catalog, targets, matched, profileId, variants };
+  return { plan: fields, sources, catalog, targets, matched, occupied, profileId, variants };
 }
 
 export type MappedPage = ReturnType<typeof mapFields>;
@@ -192,7 +199,7 @@ export interface Correction {
 
 // Only use captions from the page. Placeholders, field values and suggestions
 // can contain a person's actual answers and should never become display names.
-function fieldCaption({ scan }: PlannedField) {
+export function fieldCaption({ scan }: PlannedField) {
   const signals = scan.signals;
   const text = signals?.labelText || signals?.ariaLabel || signals?.title ||
     signals?.nameAttr || signals?.idAttr;
@@ -231,7 +238,7 @@ export function applyCorrections(before: MappedPage, fresh: MappedPage, edits: F
       !field || field.protected || (field.match?.matchValues && !field.match.matchValues[sourceId])) {
       throw new Error('Unavailable source');
     }
-    fresh.plan[id] = bind(field, source);
+    fresh.plan[id] = bindMapping(field, source);
     if (scope === 'once') continue;
     const target = fresh.targets.get(id);
     const prior = before.targets.get(id);
