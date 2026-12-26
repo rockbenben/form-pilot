@@ -6,6 +6,19 @@ const FORM_ITEM_CLASS_RE =
 const FORM_ITEM_LABEL_SELECTOR =
   '[class*="form-item-label"], [class*="form-item__label"], [class*="item-label"], label, .label, .title, h3, h4';
 
+const PICKER_TRIGGER = '[role=combobox],[aria-haspopup=listbox],[aria-haspopup=tree],[aria-haspopup=grid]';
+export const SELECT_HOST = '[role=combobox],[aria-haspopup=listbox],[aria-haspopup=tree],.el-select,.ant-select,' +
+  '.ant-c-select,.ivu-select,.ui-select,.ui-cascader-selection,.el-cascader,.ant-cascader,.ant-cascader-picker,.ivu-cascader';
+export const DATE_HOST = '.el-date-editor,.ant-picker,.ant-c-picker,.ivu-date-picker,.datepicker-wrap,[aria-haspopup=grid]';
+
+// Prefer the live input over a wrapper. Never index the options as fields.
+function standaloneWidget(el: Element) {
+  if (!el.hasAttribute('role') && !el.hasAttribute('aria-haspopup') && !el.hasAttribute('class')) return false;
+  if (el.matches('[role=checkbox],[role=radio]')) return !el.querySelector('input');
+  if (!el.matches(SELECT_HOST + ',[aria-haspopup=grid]') || el.matches('.ivu-select,.ui-select')) return false;
+  return !el.querySelector('input:not([type=hidden]),select,.ivu-select-selection,.ui-select-selection,' + PICKER_TRIGGER);
+}
+
 /** True for iView / BOSS `.ivu-select-selection` and `.ui-select-selection` widgets without an inner text input. */
 export function isCustomSelectSelection(el: Element): boolean {
   const cls = el.classList;
@@ -128,7 +141,7 @@ export function indexDocument(root: Document | Element): DocumentIndex {
     const tag = el.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
       rawControls.push(el as HTMLElement);
-    } else if (isCustomSelectSelection(el)) {
+    } else if (isCustomSelectSelection(el) || standaloneWidget(el)) {
       rawControls.push(el as HTMLElement);
     } else {
       const ce = el.getAttribute('contenteditable');
@@ -138,9 +151,15 @@ export function indexDocument(root: Document | Element): DocumentIndex {
     }
   }
 
+  const radioGroups = new Set<Element>();
   for (let i = 0; i < rawControls.length; i++) {
     const el = rawControls[i];
     if (isControlHidden(el, start, win, cssHiddenCache)) continue;
+    if (el.matches('[role=radio]:not(input)')) {
+      const group = el.closest('[role=radiogroup]');
+      if (!group || radioGroups.has(group) || el.matches(':disabled,[aria-disabled=true]')) continue;
+      radioGroups.add(group);
+    }
     let p = el.parentElement;
     while (p && !hasControl.has(p)) {
       hasControl.add(p);
@@ -264,17 +283,28 @@ function findFormItemLabelIndexed(el: Element, index?: DocumentIndex): string | 
 }
 
 function fieldLabel(el: Element, index?: DocumentIndex): string {
+  if (el.matches('[role=radio],input[type=radio]')) {
+    const group = el.closest('[role=radiogroup]');
+    if (group) {
+      const label = fieldLabel(group, index) || group.getAttribute('aria-label');
+      if (label) return label;
+    }
+  }
+  if (el.matches('input')) {
+    const host = el.parentElement?.closest(SELECT_HOST + ',' + DATE_HOST);
+    if (host && (host.hasAttribute('aria-labelledby') || host.hasAttribute('aria-label'))) {
+      return fieldLabel(host, index) || host.getAttribute('aria-label') || '';
+    }
+  }
   const id = el.getAttribute('id');
   const choice = isChoiceInput(el);
   const isRadio = choice && (el.getAttribute('type') ?? '').toLowerCase() === 'radio';
 
-  if (choice) {
+  if (isRadio) {
     const group = findGroupHeadingIndexed(el, index);
     if (group) return group;
-    if (isRadio) {
-      const itemLabel = findFormItemLabelIndexed(el, index);
-      if (itemLabel) return itemLabel;
-    }
+    const itemLabel = findFormItemLabelIndexed(el, index);
+    if (itemLabel) return itemLabel;
   }
 
   const ids = el.getAttribute('aria-labelledby')?.trim();
@@ -300,6 +330,8 @@ function fieldLabel(el: Element, index?: DocumentIndex): string {
   }
 
   if (el.getAttribute('aria-label')?.trim()) return '';
+  if (el.matches('[role=checkbox]') && textWithoutControls(el)) return textWithoutControls(el);
+  if (choice) return findGroupHeadingIndexed(el, index);
 
   const sibling = el.previousElementSibling;
   if (sibling?.tagName === 'LABEL' && !sibling.hasAttribute('for') && !containsControl(sibling, index)) {

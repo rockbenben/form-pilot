@@ -1,11 +1,22 @@
+import { widget, widgetActivation } from '@/lib/engine/widget';
+import { radioGroup } from '@/lib/engine/heuristic/choices';
 import { locateField, summarizeFill } from '@/lib/ui/fill-review';
 import { findAdapter } from '@/lib/engine/adapters/registry';
 import { applyCorrections, labelLegacyMatches, mapFields, type MappedPage } from '@/lib/engine/field-mappings';
 import { mappingSources } from '@/lib/engine/mapping-sources';
 import { fillMode, loadPolicies, policyKey } from '@/lib/storage/fill-policy';
-import { readElementValue } from '@/lib/capture/element-value';
+import { fieldValue } from '@/lib/engine/field-value';
 import { chooseAnswers, reviewManualRows } from '@/components/toolbar/manual-review';
-import { fillSuggestions, explainPreview, previewEvidence, suggestAnswers, type Suggestion } from '@/lib/engine/manual-forms';
+import {
+  explainPreview, fillReviewed, inlineSuggestions, manualValue, previewEvidence,
+  suggestAnswers, switchInlineAnswer, type Suggestion,
+} from '@/lib/engine/manual-forms';
+import { mountInlineAnswers } from '@/components/toolbar/inline-answers';
+import { reviewRetries } from '@/components/toolbar/retry-review';
+import { retryRows, retrySelected } from '@/lib/engine/retry-fields';
+import { reviewUndo } from '@/components/toolbar/undo-review';
+import { FormResults, type ResultGroup } from '@/lib/engine/form-results';
+import { FillUndo } from '@/lib/engine/fill-undo';
 import { FillFeedback } from '@/lib/engine/fill-feedback';
 import { rememberPreview, rememberChoices } from '@/lib/engine/confirmed-matches';
 import { loadAutoMatches, saveManualMatches, sameTarget, loadAutoSources, updateMappings } from '@/lib/storage/mapping-store';
@@ -52,7 +63,7 @@ import { wireCandidatePicker } from '@/lib/capture/picker-wiring';
 import type { MountedCandidatePicker } from '@/components/capture/mount-candidate-picker';
 
 const FORM_SELECTOR =
-  'input, select, textarea, [contenteditable]:not([contenteditable="false"])';
+  'input, select, textarea, [role=combobox], [aria-haspopup=listbox], [aria-haspopup=tree], [aria-haspopup=grid], [role=radio], [role=checkbox], .ivu-select-selection, .ui-select-selection, [contenteditable]:not([contenteditable="false"])';
 
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
@@ -98,6 +109,13 @@ export default defineContentScript({
     let promptOnly = false;
     let editCount = 0;
     const feedback = new FillFeedback();
+    const undo = new FillUndo();
+    const report = new FormResults();
+    let inline: ReturnType<typeof mountInlineAnswers> | undefined;
+    let opened: { row: Suggestion; snapshot: string | null; profileId: string | null; url: string } | undefined;
+    let inlineProfile: string | null = null;
+    let matchRevision = 0;
+    let appendAutomatic = false;
     const { edits } = feedback;
     const blocked = new WeakSet<Element>();
     let pendingChoices: Element[] = [];
@@ -107,7 +125,17 @@ export default defineContentScript({
       (currentOverride === 'always' || triggerMode === 'auto');
 
     function resetManual(clearChoices = true) {
-      if (clearChoices) showChoices([]);
+      if (clearChoices) {
+        matchRevision++;
+        showChoices([]);
+        inline?.destroy();
+        inline = opened = undefined;
+        undo.clear();
+        report.clear();
+        toolbar?.setReport(0, true);
+        appendAutomatic = false;
+        toolbar?.setUndoCount(0);
+      }
       manualDialog?.abort();
       clearTimeout(editTimer);
       clearTimeout(autoDraftTimer);
@@ -189,7 +217,9 @@ export default defineContentScript({
     }
 
     async function handleFill(confirmed?: { review: Review; edits: FillEdit[] }): Promise<FillResult & { mappings?: number | 'failed'; reviewNeeded?: boolean }> {
+      if (manualDialog) throw new Error('Review in progress');
       discardReview();
+      const revision = matchRevision;
       const { page, url, adapter, currentDomain, resume, formEntries, policies, grants, contexts } = await planPage(!!confirmed);
       const { plan } = page;
       if (confirmed && (confirmed.review.url !== url ||
@@ -217,12 +247,31 @@ export default defineContentScript({
           }
         }
         const allowQuickFill = (el: Element) => !unapproved.has(el) && !pendingChoices.includes(el) &&
-          !blocked.has(el) && (!el.matches('input:not([type=checkbox]):not([type=radio]),textarea,select') ||
-            !readElementValue(el));
-        const result = await applyFillPlan(plan, adapter, confirmed?.edits, confirmed ? undefined : allowQuickFill);
+          !blocked.has(el) && !fieldValue(el);
+        const finish = undo.snapshot(plan.filter(f => !f.protected).map(f => f.scan.element));
+        const writes = new Map<Element, string>();
+        const result = await applyFillPlan(plan, adapter, confirmed?.edits, confirmed ? undefined : allowQuickFill,
+          (element, value) => writes.set(element, value),
+          () => revision === matchRevision && location.href === url && !hidden && currentOverride !== 'never');
+        const stable = [...writes].filter(([el, value]) => fieldValue(el) === value).map(([el]) => el);
+        finish(stable);
+        const newBatch = stable.length > 0 || !undo.tracked;
+        if (newBatch) {
+          appendAutomatic = false;
+          report.clear();
+        }
+        report.explicit(page, result, pendingChoices, !confirmed);
+        const inlineRows = inlineSuggestions(page, grants, policies, contexts);
+        const reportPage = page.targets.size ? page : mapFields(plan, [], [], location.origin, page.profileId);
+        updateRecommendations(reportPage, inlineRows, grants);
+        toolbar?.setReport(report.size, newBatch);
+        toolbar?.setUndoCount(undo.size);
+        if (revision === matchRevision && !hidden && currentOverride !== 'never') {
+          renderInline(page.profileId, inlineRows);
+        }
         if (result.filled) {
           const written = new Set(result.items.filter(item => item.status === 'filled').map(item => item.element));
-          const targets = page.targets.size ? page.targets : mapFields(plan, [], [], location.origin, page.profileId).targets;
+          const targets = reportPage.targets;
           const reasons = confirmed ? undefined : previewEvidence(page, grants, policies, contexts);
           for (const [id, target] of targets) {
             const field = plan[id];
@@ -234,7 +283,7 @@ export default defineContentScript({
           }
         }
         if (pendingChoices.length) {
-          pendingChoices = pendingChoices.filter(el => el.isConnected && !readElementValue(el));
+          pendingChoices = pendingChoices.filter(el => el.isConnected && !fieldValue(el));
           toolbar?.setChoices(pendingChoices.length);
         }
         const mappings = changes.length
@@ -279,6 +328,8 @@ export default defineContentScript({
               fallbackKind: entry.kind,
               rememberPromptValue: (_c, filled) => filled,
               onBump: (c) => {
+                undo.forget(element);
+                toolbar?.setUndoCount(undo.size);
                 void bumpFormHitsBatch([{ signature: sig, candidateId: c.id }], window.location.href).catch(() => {});
               },
               onRemember: (c) => {
@@ -318,6 +369,8 @@ export default defineContentScript({
               fallbackKind: 'text',
               rememberPromptValue: (c, filled) => c.label ?? filled,
               onBump: (c) => {
+                undo.forget(element);
+                toolbar?.setUndoCount(undo.size);
                 void bumpProfileHitsBatch(resumeId, [{ resumePath, candidateId: c.id }], window.location.href).catch(() => {});
               },
               onRemember: (c) => {
@@ -333,7 +386,7 @@ export default defineContentScript({
         // Profile suggestions do not have a manual-answer grant. For an
         // explicit fill request, let the user select those in the preview.
         const reviewNeeded = !confirmed && plan.some(({ ask, value, scan }) => ask && value &&
-          !pendingChoices.includes(scan.element) && !readElementValue(scan.element));
+          !pendingChoices.includes(scan.element) && !fieldValue(scan.element));
         return { ...result, mappings, reviewNeeded };
       } finally {
         setTimeout(() => { programmaticFill = false; }, 120);
@@ -604,12 +657,29 @@ export default defineContentScript({
       if (Object.keys(changes).some(key => key.startsWith(policyKey(null)) || key.startsWith('formpilot:manualConsent:'))) {
         discardReview();
         if (Object.keys(changes).some(key => key.startsWith(policyKey(null)))) manualDialog?.abort();
-        if (pendingChoices.length) {
-          showChoices([]);
-          void suggestions().then(result => showChoices(result?.rows ?? [])).catch(() => {});
-        }
         for (const picker of mountedPickers) picker.unmount();
         mountedPickers = [];
+      }
+      // Remove cached choices immediately on revocation or answer edits.
+      // Refreshing the menu must never write to the page.
+      if (Object.keys(changes).some(key =>
+        key === 'formpilot:formEntries' || key.startsWith(policyKey(null)) ||
+        key.startsWith('formpilot:manual') || key.startsWith('formpilot:fieldMappings:'))) {
+        const revision = ++matchRevision;
+        if (inline || pendingChoices.length) {
+          inline?.update([]);
+          opened = undefined;
+          showChoices([]);
+          void suggestions(true).then(result => {
+            if (!result || revision !== matchRevision || hidden) return;
+            if (report.size) {
+              updateRecommendations(result.page, result.inlineRows, result.grants);
+              toolbar?.setReport(report.size);
+            }
+            renderInline(result.profileId, result.inlineRows);
+            showChoices(result.rows);
+          }).catch(() => {});
+        }
       }
       if ('formpilot:activeResumeId' in changes || 'formpilot:resumes' in changes) {
         if ('formpilot:activeResumeId' in changes) {
@@ -662,27 +732,21 @@ export default defineContentScript({
     }
 
     const onUserFormEdit = (e: Event) => {
-      if (programmaticFill || !e.isTrusted || hidden || currentOverride === 'never') return;
+      if (!e.isTrusted || hidden || currentOverride === 'never') return;
       const target = e.target;
       if (!(target instanceof HTMLElement)) return;
-      if (!target.matches(FORM_SELECTOR)) return;
+      if (!target.matches(FORM_SELECTOR) || widgetActivation(target)) return;
       if (
         target.getAttribute('type')?.toLowerCase() === 'search'
         || target.getAttribute('role') === 'searchbox'
       ) {
         return;
       }
-      blocked.add(target);
-      if (pendingChoices.includes(target)) {
-        pendingChoices = pendingChoices.filter(el => el !== target);
-        toolbar?.setChoices(pendingChoices.length);
-      }
-      target.removeAttribute('data-formpilot-restored');
-      feedback.edit(target);
-      clearTimeout(editTimer);
-      editTimer = setTimeout(() => void refreshEdits().catch(() => {}), 350);
+      const representative = target instanceof HTMLInputElement && target.type === 'radio'
+        ? radioGroup(target)[0] : target.closest('[role=radiogroup]')?.querySelector('[role=radio]');
+      markEdited(representative ?? target);
       // A save prompt alone must not opt a new form into draft storage.
-      if (!mounted || !autoDraft || promptOnly) return;
+      if (!mounted || !autoDraft || promptOnly || programmaticFill) return;
       clearTimeout(autoDraftTimer);
       autoDraftTimer = setTimeout(() => {
         if (!mounted || !autoDraft || currentOverride === 'never') return;
@@ -694,6 +758,37 @@ export default defineContentScript({
           .catch(() => { /* ignore */ });
       }, 1500);
     };
+
+    function markEdited(target: Element) {
+      if (opened?.row.element === target) opened = undefined;
+      undo.forget(target);
+      if (report.setStatus(target, 'edited')) toolbar?.setReport(report.size);
+      toolbar?.setUndoCount(undo.size);
+      blocked.add(target);
+      if (pendingChoices.includes(target)) {
+        pendingChoices = pendingChoices.filter(el => el !== target);
+        toolbar?.setChoices(pendingChoices.length);
+      }
+      target.removeAttribute('data-formpilot-restored');
+      feedback.edit(target);
+      clearTimeout(editTimer);
+      editTimer = setTimeout(() => void refreshEdits().catch(() => {}), 350);
+    }
+    const onWidgetChoice = (e: Event) => {
+      if (!e.isTrusted || hidden || currentOverride === 'never' || !undo.tracked || !(e.target instanceof Element)) return;
+      if (e instanceof KeyboardEvent && !['Enter', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Delete', 'Backspace'].includes(e.key)) return;
+      const el = undo.interaction(e.target, e instanceof KeyboardEvent);
+      if (!el) return;
+      // Invalidate immediately, then read the settled selection after the
+      // website's handler. Some ARIA widgets never dispatch input/change.
+      undo.forget(el);
+      const url = location.href;
+      setTimeout(() => {
+        if (el.isConnected && location.href === url && report.owns(el) && !hidden) markEdited(el);
+      }, 0);
+    };
+    document.addEventListener('click', onWidgetChoice, true);
+    document.addEventListener('keydown', onWidgetChoice, true);
     document.addEventListener('input', onUserFormEdit, true);
     document.addEventListener('change', onUserFormEdit, true);
 
@@ -728,6 +823,24 @@ export default defineContentScript({
         onDeleteDraft: deleteCurrentDraft,
         onRemember: reviewEdits,
         onChoose: reviewChoices,
+        onUndoFill: undoFill,
+        onRetry: reviewRetry,
+        getGroups: () => report.groups(t, el => undo.canUndo(el), el => undo.has(el)),
+        onResultField: (el, edit) => {
+          if (!report.owns(el) || !(el instanceof HTMLElement) ||
+              el.matches(':disabled,input[type=password],input[type=hidden]') || el.closest('[hidden],[inert]')) {
+            toolbar?.notify(t('review.unavailable'), true);
+            return;
+          }
+          if (!edit) {
+            locateField(el);
+            return;
+          }
+          el.scrollIntoView({ block: 'center', behavior: 'instant' });
+          if (inline?.edit(el)) return;
+          el.focus({ preventScroll: true });
+          if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) el.select();
+        },
         onSyncProfile: () => handleWriteBack(),
         onHidePage: () => {
           teardownToolbar();
@@ -743,6 +856,8 @@ export default defineContentScript({
       }
       toolbar = newToolbar;
       toolbar.setChoices(pendingChoices.length);
+      toolbar.setUndoCount(undo.size);
+      toolbar.setReport(report.size);
       if (pageDirty) toolbar.setDirty(true, editCount);
       cleanupObservers?.();
       cleanupObservers = observeFormChanges(ctx, () => {
@@ -811,7 +926,8 @@ export default defineContentScript({
     // Recompute options on opening and again on confirmation. A choice
     // must still refer to the same element, form, source site and answer.
     async function suggestions(requested = false) {
-      const allowed = () => requested ? !hidden && currentOverride !== 'never' : canPrompt();
+      const revision = matchRevision;
+      const allowed = () => revision === matchRevision && (requested ? !hidden && currentOverride !== 'never' : canPrompt());
       const profileId = await getActiveResumeId();
       // Avoid scanning unrelated pages. The actual plan rechecks grants and
       // learned forms together against the same rules and answer snapshot.
@@ -819,13 +935,181 @@ export default defineContentScript({
       const { page, url, resume, policies, grants, contexts } = await planPage(false);
       if (profileId !== page.profileId || url !== location.href || !allowed() || document.hidden) return;
       const rows = suggestAnswers(page, grants, blocked, policies, contexts);
-      return { profileId, url, page, profile: resume?.meta.name || '', rows };
+      const inlineRows = inlineSuggestions(page, grants, policies, contexts);
+      return { profileId, url, page, profile: resume?.meta.name || '', rows, inlineRows, grants };
+    }
+
+    async function fillBatch(rows: Suggestion[], failed: Set<Element>, guard: () => boolean) {
+      const finish = undo.snapshot(rows.map(row => row.element));
+      const filled = (await fillReviewed(rows, blocked, failed, guard)).filter(row => {
+        if (fieldValue(row.element) === row.value) return true;
+        failed.add(row.element);
+        return false;
+      });
+      if (filled.length) {
+        finish(filled.map(row => row.element), appendAutomatic);
+        appendAutomatic = true;
+        toolbar?.setUndoCount(undo.size);
+      }
+      return filled;
+    }
+
+    async function undoFill(elements?: Element[], recovery?: ResultGroup[]) {
+      if (manualDialog || hidden || currentOverride === 'never') return;
+      const controller = manualDialog = new AbortController();
+      const url = location.href;
+      const active = () => !controller.signal.aborted && !hidden && !document.hidden && url === location.href;
+      discardReview();
+      try {
+        if (!elements && !recovery) {
+          for (const picker of mountedPickers) picker.unmount();
+          mountedPickers = [];
+        }
+        const unsafe = new Set<Element>();
+        const reviewed = recovery && await reviewUndo(recovery, el => undo.inspect(el), locale, t, controller.signal);
+        if (recovery && (!reviewed || !active())) return;
+        const restored = reviewed ? await undo.retry(reviewed, unsafe, active) : await undo.undo(elements, unsafe, active);
+        if (controller.signal.aborted || url !== location.href) return;
+        if (!elements && !recovery) appendAutomatic = false;
+        for (const el of unsafe) {
+          blocked.add(el);
+          // Trusted edits invalidate the record, including during a retry.
+          if (undo.has(el)) report.setStatus(el, 'unsafe');
+        }
+        for (const el of restored) {
+          blocked.add(el);
+          feedback.forget(el);
+          report.setStatus(el, 'undone');
+          if (el instanceof HTMLElement && el.hasAttribute('data-formpilot-status')) {
+            setImportantShadow(el, '');
+            el.removeAttribute('data-formpilot-status');
+            el.removeAttribute('data-formpilot-source');
+          }
+        }
+        popupResult = null;
+        toolbar?.setUndoCount(undo.size);
+        toolbar?.setReport(report.size);
+        if (unsafe.size) return t('inline.undoPartial', { n: restored.length, skipped: unsafe.size });
+        return restored.length ? t('inline.undone', { n: restored.length }) : t('inline.unchanged');
+      } finally {
+        manualDialog = undefined;
+      }
+    }
+
+    function renderInline(profileId: string | null, rows: Suggestion[]) {
+      // Custom controls can be reviewed in the results panel. The inline
+      // text setter cannot safely replace a selection inside a popup.
+      rows = rows.filter(row => !widget(row.element));
+      inlineProfile = profileId;
+      if (!inline && !rows.length) return;
+      inline ??= mountInlineAnswers(t, locale, {
+        onOpen: row => {
+          opened = { row, snapshot: manualValue(row.element, true), profileId: inlineProfile, url: location.href };
+        },
+        onEdit: row => {
+          blocked.add(row.element);
+          opened = undefined;
+        },
+        onChoose: (row, index) => { void chooseInline(row, index); },
+      });
+      inline.update(rows);
+    }
+
+    async function chooseInline(row: Suggestion, index: number) {
+      const before = opened;
+      if (!before || before.row !== row || manualDialog || hidden) return;
+      const controller = manualDialog = new AbortController();
+      try {
+        if (!mounted) promptOnly = true;
+        await ensureMounted();
+        const fresh = await suggestions(true);
+        if (controller.signal.aborted || opened !== before) return;
+        if (!fresh || fresh.profileId !== before.profileId || fresh.url !== before.url ||
+            !switchInlineAnswer(row, index, before.snapshot, fresh.inlineRows, blocked)) {
+          inline?.update(fresh?.inlineRows ?? []);
+          toolbar?.notify(t('inline.stale'), true);
+          return;
+        }
+        discardReview();
+        markEdited(row.element);
+        showChoices(fresh.rows);
+        renderInline(fresh.profileId, fresh.inlineRows);
+      } catch {
+        toolbar?.notify(t('inline.stale'), true);
+      } finally {
+        manualDialog = undefined;
+      }
     }
 
     function showChoices(rows: Suggestion[]) {
       pendingChoices = rows.filter(row => !row.automatic && row.element.isConnected &&
-        !blocked.has(row.element) && !readElementValue(row.element)).map(row => row.element);
+        !blocked.has(row.element) && !fieldValue(row.element)).map(row => row.element);
       toolbar?.setChoices(pendingChoices.length);
+    }
+
+    function updateRecommendations(page: MappedPage, candidates: Suggestion[], grants: ReadonlySet<string>) {
+      const rows = retryRows(page, report.groups(t, () => false), candidates, grants);
+      // The toolbar needs only counts. Values are resolved again inside the isolated review.
+      report.setRecommendations(rows);
+      return rows;
+    }
+
+    async function retryPlan(elements: Set<Element>) {
+      const { page, grants, policies, contexts, url, resume } = await planPage(true);
+      const candidates = inlineSuggestions(page, grants, policies, contexts);
+      const rows = updateRecommendations(page, candidates, grants).filter(row => elements.has(row.element));
+      return { page, rows, url, profile: resume?.meta.name || '' };
+    }
+
+    async function reviewRetry(elements: Element[]) {
+      const stale = t('retry.stale');
+      if (!elements.length || manualDialog || hidden || currentOverride === 'never') return stale;
+      const controller = manualDialog = new AbortController();
+      const unavailable = () => controller.signal.aborted || hidden || document.hidden || currentOverride === 'never';
+      try {
+        const selected = new Set(elements);
+        const before = await retryPlan(selected);
+        if (!before.rows.length || unavailable()) return stale;
+        const choice = await reviewRetries(before.rows, before.profile, locale, t, controller.signal);
+        if (!choice) return controller.signal.aborted ? stale : undefined;
+        const revision = matchRevision;
+        const fresh = await retryPlan(selected);
+        if (unavailable() || revision !== matchRevision || before.url !== fresh.url ||
+            before.page.profileId !== fresh.page.profileId) return stale;
+        discardReview();
+        const finish = undo.snapshot(choice.edits.map(edit => edit.row.element));
+        const { filled, failed, skipped } = await retrySelected(choice.edits, fresh.rows, blocked,
+          () => !unavailable() && revision === matchRevision && location.href === fresh.url);
+        finish(filled.map(row => row.element), true);
+        const chosen: Suggestion[] = [];
+        for (const row of filled) {
+          const candidate = fresh.rows.find(item => item.element === row.element);
+          const option = candidate?.options.find(o => o.value === (row.displayValue ?? row.value));
+          if (candidate && option?.site) chosen.push({ ...candidate, automatic: false, options: [{ ...option, site: option.site }] });
+          feedback.record(fresh.page.profileId, row.element, row.target,
+            option?.evidence ?? { reason: 'manual', level: 'high' });
+          report.setStatus(row.element, 'filled');
+        }
+        for (const el of failed) report.setStatus(el, 'failed');
+        pendingChoices = pendingChoices.filter(el => el.isConnected && !blocked.has(el) && !fieldValue(el));
+        toolbar?.setChoices(pendingChoices.length);
+        toolbar?.setUndoCount(undo.size);
+        toolbar?.setReport(report.size);
+        const summary = t('retry.summary', { filled: filled.length, failed: failed.size,
+          skipped: skipped.size + selected.size - before.rows.length });
+        if (choice.remember && filled.length) {
+          try {
+            await rememberChoices(fresh.page, chosen, filled);
+          } catch {
+            return summary + ' · ' + t('retry.saveFailed');
+          }
+        }
+        return summary;
+      } catch {
+        return stale;
+      } finally {
+        manualDialog = undefined;
+      }
     }
 
     async function reviewChoices() {
@@ -851,7 +1135,17 @@ export default defineContentScript({
             o.sourceId === row.options[0].sourceId);
           if (next && option) chosen.push({ ...next, options: [option] });
         }
-        const filled = fillSuggestions(chosen, blocked);
+        const failed = new Set<Element>();
+        const revision = matchRevision;
+        const finish = undo.snapshot(chosen.map(row => row.element));
+        const filled = await fillReviewed(chosen, blocked, failed,
+          () => !controller.signal.aborted && revision === matchRevision && fresh.url === location.href && !document.hidden);
+        finish(filled.filter(row => fieldValue(row.element) === row.value).map(row => row.element), true);
+        toolbar?.setUndoCount(undo.size);
+        for (const row of filled) report.setStatus(row.element, 'filled');
+        for (const el of failed) report.setStatus(el, 'failed');
+        updateRecommendations(fresh.page, fresh.inlineRows, fresh.grants);
+        toolbar?.setReport(report.size);
         for (const row of filled) feedback.record(fresh.profileId, row.element, row.target,
           chosen.find(item => item.element === row.element)?.options[0].evidence);
         showChoices(fresh.rows);
@@ -872,17 +1166,40 @@ export default defineContentScript({
       }
     }
 
+    let automaticRunning = false;
     async function fillConfirmed() {
+      if (automaticRunning || programmaticFill) return;
+      automaticRunning = true;
+      try { await runAutomatic(); } finally { automaticRunning = false; }
+    }
+
+    async function runAutomatic() {
       if (!canPrompt() || manualDialog || document.hidden || !document.querySelector(FORM_SELECTOR)) return;
+      const revision = matchRevision;
       const current = await suggestions();
-      if (manualDialog || !canPrompt() || document.hidden) return;
-      if (!current) return showChoices([]);
+      if (revision !== matchRevision || manualDialog || !canPrompt() || document.hidden) return;
+      if (!current) {
+        inline?.update([]);
+        return showChoices([]);
+      }
+      renderInline(current.profileId, current.inlineRows);
       const rows = current.rows;
-      const filled = fillSuggestions(rows.filter(row => row.automatic), blocked);
+      const failed = new Set<Element>();
+      const newBatch = !appendAutomatic;
+      const allowed = () => revision === matchRevision && !manualDialog && !programmaticFill && canPrompt() &&
+        !document.hidden && current.url === location.href;
+      const filled = await fillBatch(rows.filter(row => row.automatic), failed, allowed);
+      if (!allowed()) return;
+      if (rows.length || appendAutomatic) {
+        if (newBatch && filled.length) report.clear();
+        report.automatic(current.page, rows, filled.map(row => row.element), failed);
+        updateRecommendations(current.page, current.inlineRows, current.grants);
+        toolbar?.setReport(report.size, newBatch && !!filled.length);
+      }
       for (const row of filled) feedback.record(current.profileId, row.element, row.target,
         rows.find(item => item.element === row.element)?.evidence);
       showChoices(rows);
-      if (filled.length || pendingChoices.length) {
+      if (filled.length || failed.size || pendingChoices.length) {
         if (!mounted) promptOnly = true;
         await ensureMounted();
         if (filled.length) toolbar?.notify(t('toolbar.manualFilled', { n: filled.length }));
@@ -1053,6 +1370,8 @@ export default defineContentScript({
       document.removeEventListener('visibilitychange', triggerAutomatic);
       discardReview();
       clearTimeout(autoDraftTimer);
+      document.removeEventListener('click', onWidgetChoice, true);
+      document.removeEventListener('keydown', onWidgetChoice, true);
       document.removeEventListener('input', onUserFormEdit, true);
       document.removeEventListener('change', onUserFormEdit, true);
       cleanupObservers?.();

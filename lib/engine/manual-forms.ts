@@ -1,4 +1,6 @@
-import { detectElementKind, readElementValue } from '@/lib/capture/element-value';
+import { widget, widgetAccepts, widgetSafe, writeWidget } from './widget';
+import { fieldValue } from './field-value';
+import { detectElementKind } from '@/lib/capture/element-value';
 import { setNativeValue } from '@/lib/capture/native-set';
 import { isSensitiveLabel, MAX_FIELD_SIZE } from '@/lib/capture/sensitive';
 import { sameTarget, type FieldTarget, type ManualMatch } from '@/lib/storage/mapping-store';
@@ -22,7 +24,7 @@ type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
 // Only plain text, date/number controls and native single-selects have a
 // reliable empty state. Never infer consent or click custom widgets.
-function eligible(el: Element): el is Control {
+export function eligible(el: Element): el is Control {
   if (!el.isConnected || el.closest('[inert],[hidden],[aria-hidden=true],[aria-disabled=true]') ||
     el.matches(':disabled,[readonly],[aria-readonly=true],[role=combobox]')) return false;
   if (!(el instanceof HTMLTextAreaElement || (el instanceof HTMLSelectElement && !el.multiple) ||
@@ -42,6 +44,11 @@ function eligible(el: Element): el is Control {
 
 /** Snapshot only for comparison with the next scan, never a storage value. */
 export function manualValue(el: Element, includeClear = false): string | null {
+  const control = widget(el);
+  if (control) {
+    if (!widgetSafe(el) || control.value.length > MAX_FIELD_SIZE) return null;
+    return control.value || (includeClear ? '' : null);
+  }
   if (!eligible(el) || el.validity.badInput || el.value.length > MAX_FIELD_SIZE) return null;
   if (!el.value.trim()) return includeClear && el.value === '' ? '' : null;
   if (!(el instanceof HTMLSelectElement)) return el.value;
@@ -58,13 +65,15 @@ export function manualRows(page: MappedPage, edited: ReadonlyMap<Element, string
     if (!target || !edited.has(el) || field.protected || isProtected(field.scan, true) ||
       manualValue(el, edited.get(el) === '') !== edited.get(el)) return;
     const control = el as Control;
-    const kind = detectElementKind(control);
+    const state = widget(el);
+    const kind = state ? state.kind === 'custom-select' ? 'select' : state.kind : detectElementKind(control);
+    const value = state?.value ?? control.value;
     const caption = target.label ?? fieldCaption(field);
     const reviewLabel = caption ? undefined : field.scan.signals?.placeholder?.trim();
     const label = caption ?? unknownLabel;
-    if (!kind || !label || label === control.value || isSensitiveLabel(label)) return;
+    if (!kind || !label || label === value || isSensitiveLabel(label)) return;
     const displayValue = control.value && el instanceof HTMLSelectElement ? choiceLabel(el.selectedOptions[0]) : undefined;
-    rows.push({ element: el, target, kind, label, reviewLabel, value: control.value, displayValue });
+    rows.push({ element: el, target, kind, label, reviewLabel, value, displayValue });
   });
   return rows;
 }
@@ -79,13 +88,15 @@ export interface Suggestion {
   ask?: boolean;
 }
 
-function canSuggest(el: Element, blocked?: WeakSet<Element>): el is Control {
-  if (!blocked) return eligible(el);
+function canSuggest(el: Element, blocked?: WeakSet<Element>) {
+  const state = widget(el);
+  if (!blocked) return state ? widgetSafe(el) : eligible(el);
   if (blocked.has(el)) return false;
-  if (el.matches(':focus') || readElementValue(el)) {
+  if (el.matches(':focus') || fieldValue(el)) {
     blocked.add(el);
     return false;
   }
+  if (state) return widgetSafe(el);
   return eligible(el) && !el.validity.badInput && !el.hasAttribute('data-formpilot-restored');
 }
 
@@ -96,8 +107,10 @@ function selectOption(el: HTMLSelectElement, value: string) {
   }
 }
 
-function accepts(el: Control, value: string) {
+export function accepts(el: Element, value: string) {
   if (!value.trim() || value.length > MAX_FIELD_SIZE) return false;
+  if (widget(el)) return widgetAccepts(el, value);
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) return false;
   if (el instanceof HTMLSelectElement) return !!selectOption(el, value);
   if (el.maxLength >= 0 && value.length > el.maxLength) return false;
   const probe = el.cloneNode(false) as HTMLInputElement | HTMLTextAreaElement;
@@ -153,8 +166,15 @@ export function explainPreview(page: MappedPage, grants: ReadonlySet<string>, po
   }
 }
 
+// An exact site preference still wins unattended fills. The field menu
+// also offers approved alternatives, even on an already populated control.
+export function inlineSuggestions(page: MappedPage, grants: ReadonlySet<string>, policies: readonly FillPolicy[],
+  contexts: ReadonlyMap<string, string[][]>) {
+  return collectSuggestions(page, grants, policies, contexts, undefined, true);
+}
+
 function collectSuggestions(page: MappedPage, grants: ReadonlySet<string>, policies: readonly FillPolicy[],
-  contexts?: ReadonlyMap<string, string[][]>, blocked?: WeakSet<Element>): Suggestion[] {
+  contexts?: ReadonlyMap<string, string[][]>, blocked?: WeakSet<Element>, inline = false): Suggestion[] {
   const rows: Suggestion[] = [];
   for (const [id, target] of page.targets) {
     const field = page.plan[id];
@@ -172,7 +192,9 @@ function collectSuggestions(page: MappedPage, grants: ReadonlySet<string>, polic
     if ((exact.length ? exact : local).some(r => !approved(r))) continue;
     const options = new Map<string, Suggestion['options'][number]>();
     let label = target.label ?? fieldCaption(field);
-    for (const rule of exact.length ? exact : related) {
+    const preferred = exact.length ? exact : related;
+    const candidates = inline && exact.length ? [...exact, ...related.filter(r => !exact.includes(r))] : preferred;
+    for (const rule of candidates) {
       if (!approved(rule)) continue;
       const match = ruleEvidence(target, rule, contexts?.get(rule.sourceId));
       if (!match) continue;
@@ -193,7 +215,7 @@ function collectSuggestions(page: MappedPage, grants: ReadonlySet<string>, polic
     }
     if (label && !isSensitiveLabel(label) && options.size) {
       const choices = Array.from(options.values());
-      const evidence: MatchEvidence = choices.length > 1 ? { level: 'low', reason: 'conflict' } : choices[0].evidence!;
+      const evidence: MatchEvidence = choices.length > 1 && !(inline && exact.length) ? { level: 'low', reason: 'conflict' } : choices[0].evidence!;
       const ask = mode === 'ask';
       rows.push({ element: el, target, label, ...(ask && { ask }), automatic: !ask && evidence.level === 'high',
         evidence: ask ? { ...evidence, ask } : evidence, options: choices });
@@ -204,33 +226,83 @@ function collectSuggestions(page: MappedPage, grants: ReadonlySet<string>, polic
 
 // Unlike interactive fill, never focus a control: focus can trigger a page
 // default between our empty check and the native setter.
-export function fillSuggestions(rows: Suggestion[], blocked: WeakSet<Element>): ManualRow[] {
+export function fillSuggestions(rows: Suggestion[], blocked: WeakSet<Element>, failed?: Set<Element>): ManualRow[] {
   const filled: ManualRow[] = [];
   for (const { element, target, label, options } of rows) {
     if (options.length !== 1 || target.site !== location.origin || !canSuggest(element, blocked)) continue;
     const { value } = options[0];
-    const kind = detectElementKind(element);
-    if (!kind || !accepts(element, value)) continue;
-    blocked.add(element);
-    try {
-      const option = element instanceof HTMLSelectElement ? selectOption(element, value) : undefined;
-      if (element instanceof HTMLSelectElement) {
-        if (!option) continue;
-        element.selectedIndex = option.index;
-      } else {
-        setNativeValue(element, value);
-      }
-      element.dispatchEvent(new Event('input', { bubbles: true }));
-      element.dispatchEvent(new Event('change', { bubbles: true }));
-      if (!element.isConnected || element.value !== (option?.value ?? value)) continue;
-      if (element instanceof HTMLSelectElement &&
-        (element.selectedOptions[0] !== option || choiceLabel(element.selectedOptions[0]) !== value)) continue;
-      filled.push({ element, target, label, kind, value: element.value, displayValue: option ? value : undefined });
-    } catch { /* A rejected control must not stop later fields. */ }
+    if (!eligible(element) || widget(element)) continue;
+    const row = writeAnswer(element, target, label, value, blocked);
+    if (row) filled.push(row);
+    else failed?.add(element);
   }
   return filled;
 }
 
+// Popup-backed controls must finish before another popup can be opened.
+export async function fillReviewed(rows: Suggestion[], blocked: WeakSet<Element>, failed?: Set<Element>,
+  guard: () => boolean = () => true) {
+  const filled: ManualRow[] = [];
+  for (const row of rows) {
+    if (!guard()) break;
+    const { element, label, target, options } = row;
+    const state = widget(element);
+    if (!state) {
+      filled.push(...fillSuggestions([row], blocked, failed));
+      continue;
+    }
+    if (options.length !== 1 || target.site !== location.origin || !canSuggest(element, blocked) ||
+        !widgetAccepts(element, options[0].value)) continue;
+    blocked.add(element);
+    try {
+      if (await writeWidget(element, options[0].value, guard)) {
+        const value = manualValue(element);
+        if (value && guard()) {
+          filled.push({ element, label, target, value, kind: state.kind === 'custom-select' ? 'select' : state.kind });
+          continue;
+        }
+      }
+    } catch { /* Continue with independent fields after a widget rejects a choice. */ }
+    failed?.add(element);
+  }
+  return filled;
+}
+
+// Only an explicit option click may replace an occupied control. Re-resolve
+// the source after re-scanning and reject changes since the menu opened.
+export function switchInlineAnswer(row: Suggestion, index: number, snapshot: string | null,
+  fresh: Suggestion[], blocked: WeakSet<Element>) {
+  const { element, target, label } = row;
+  const choice = row.options[index];
+  const next = fresh.find(r => r.element === element && r.label === label && sameTarget(r.target, target));
+  if (!choice || !next?.options.some(o => o.sourceId === choice.sourceId && o.site === choice.site &&
+      o.value === choice.value) || snapshot === null || widget(element) || !eligible(element) ||
+      manualValue(element, true) !== snapshot) return;
+  return writeAnswer(element, target, label, choice.value, blocked);
+}
+
+export function writeAnswer(element: Control, target: FieldTarget, label: string, value: string,
+  blocked: WeakSet<Element>): ManualRow | undefined {
+  const kind = detectElementKind(element);
+  if (!kind || target.site !== location.origin || !accepts(element, value)) return;
+  blocked.add(element);
+  try {
+    const option = element instanceof HTMLSelectElement ? selectOption(element, value) : undefined;
+    if (element instanceof HTMLSelectElement) {
+      if (!option) return;
+      element.selectedIndex = option.index;
+    } else {
+      setNativeValue(element, value);
+    }
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+    if (!element.isConnected || element.value !== (option?.value ?? value)) return;
+    if (element instanceof HTMLSelectElement &&
+      (element.selectedOptions[0] !== option || choiceLabel(element.selectedOptions[0]) !== value)) return;
+    return { element, target, label, kind, value: element.value, displayValue: option ? value : undefined };
+  } catch { /* A rejected control must not stop later fields. */ }
+}
+
 export async function applyAutomatic(page: MappedPage, grants: ReadonlySet<string>, blocked: WeakSet<Element>): Promise<number> {
-  return fillSuggestions(suggestAnswers(page, grants, blocked).filter(row => row.automatic), blocked).length;
+  return (await fillReviewed(suggestAnswers(page, grants, blocked).filter(row => row.automatic), blocked)).length;
 }

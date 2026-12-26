@@ -26,6 +26,11 @@ export class FillFeedback {
     this.edits.delete(element);
   }
 
+  forget(element: Element) {
+    this.written.delete(element);
+    this.edits.delete(element);
+  }
+
   edit(element: Element) {
     const prior = this.written.get(element);
     const value = manualValue(element, !!prior);

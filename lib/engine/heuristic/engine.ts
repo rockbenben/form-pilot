@@ -1,5 +1,5 @@
 import type { FieldMapping } from '@/lib/engine/adapters/types';
-import { indexDocument, isCustomSelectSelection, OTHER_PERSON, type DocumentIndex } from '@/lib/engine/doc-index';
+import { indexDocument, OTHER_PERSON, type DocumentIndex } from '@/lib/engine/doc-index';
 import { extractSignals, normaliseLabel, type ElementSignals } from './signals';
 import { PATTERNS } from './patterns';
 
@@ -220,10 +220,9 @@ export function scanForm(root: Element | Document): FieldMapping[] {
     if (el.tagName === 'INPUT') {
       const type = (el.getAttribute('type') ?? 'text').toLowerCase();
       if (SKIPPED_INPUT_TYPES.has(type)) continue;
-    } else if (el.tagName !== 'SELECT' && el.tagName !== 'TEXTAREA' && !isCustomSelectSelection(el)) {
-      continue;
     }
     const signals = extractSignals(el, index);
+    if (signals.inputType === 'contenteditable') continue;
     const mapping = matchFieldFromSignals(el, signals);
     if (mapping) {
       signalsByEl.set(el, signals);

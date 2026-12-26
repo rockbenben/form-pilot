@@ -1,5 +1,5 @@
 import type { InputType } from '@/lib/engine/adapters/types';
-import { findLabelTextIndexed, isCustomSelectSelection, type DocumentIndex } from '@/lib/engine/doc-index';
+import { DATE_HOST, SELECT_HOST, findLabelTextIndexed, isCustomSelectSelection, type DocumentIndex } from '@/lib/engine/doc-index';
 
 export interface ElementSignals {
   nameAttr: string | null;
@@ -18,33 +18,21 @@ export function detectInputType(el: Element): InputType {
   const tag = el.tagName.toLowerCase();
   if (tag === 'select') return 'select';
   if (tag === 'textarea') return 'textarea';
+  if (el.matches('[role=radio]')) return 'radio';
+  if (el.matches('[role=checkbox]')) return 'checkbox';
+  if (el.matches('[aria-haspopup=grid]')) return 'date';
   if (tag === 'input') {
     const type = (el.getAttribute('type') ?? 'text').toLowerCase();
     if (type === 'radio') return 'radio';
     if (type === 'checkbox') return 'checkbox';
     if (type === 'date' || type === 'datetime-local' || type === 'month') return 'date';
     const isReadOnly = (el as HTMLInputElement).readOnly || el.getAttribute('aria-readonly') === 'true';
-    // Read-only JS datepicker inputs (Element UI / Ant Design / iView / BOSS)
-    // cannot take `.value` writes directly; route them to the datepicker filler.
-    if (
-      isReadOnly
-      && el.closest('.el-date-editor, .ant-picker, .ant-c-picker, .ivu-date-picker, .datepicker-wrap')
-    ) {
-      return 'date';
-    }
-    // Read-only ARIA comboboxes (Ant Design / iView select-only dropdowns),
-    // Element UI `.el-select`, and cascaders must be driven via custom-select.
-    if (
-      isReadOnly
-      && (
-        el.getAttribute('role') === 'combobox'
-        || !!el.closest('.el-select, .ui-cascader-selection, .el-cascader, .ant-cascader')
-      )
-    ) {
-      return 'custom-select';
-    }
+    if (el.closest(DATE_HOST)) return 'date';
+    // Preserve free-text search with an unlinked autocomplete popup.
+    if (type === 'search' && !isReadOnly && el.matches('[role=combobox]:not([aria-controls],[aria-owns])')) return 'text';
+    if (el.closest(SELECT_HOST)) return 'custom-select';
   }
-  if (isCustomSelectSelection(el)) return 'custom-select';
+  if (isCustomSelectSelection(el) || el.matches(SELECT_HOST)) return 'custom-select';
   const ce = el.getAttribute('contenteditable');
   if (ce === 'true' || ce === '' || ce === 'plaintext-only') return 'contenteditable';
   if ((el as HTMLElement).isContentEditable) return 'contenteditable';
@@ -104,7 +92,7 @@ export function extractSignals(el: Element, index?: DocumentIndex, rawLabel?: st
     idAttr: el.getAttribute('id'),
     placeholder,
     labelText: norm.length > 0 ? norm : null,
-    ariaLabel: el.getAttribute('aria-label'),
+    ariaLabel: el.matches('[role=radio]') && norm ? null : el.getAttribute('aria-label'),
     title: el.getAttribute('title'),
     surroundingText: findSurroundingText(el),
     inputType: detectInputType(el),

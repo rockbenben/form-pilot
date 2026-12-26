@@ -1,3 +1,5 @@
+import { createFormResults, initialResultState } from './form-results';
+import type { ResultGroup } from '@/lib/engine/form-results';
 import type { FillResult } from '@/lib/engine/adapters/types';
 import { applyElementDirection, loadT, resolveLocale, type TranslateFn } from '@/lib/i18n/core';
 import { ensureInjectStyles } from '@/lib/ui/inject-css';
@@ -17,6 +19,8 @@ export interface RememberResult {
 export interface ToolbarController {
   setDraftCount: (count: number | null) => void;
   setChoices: (count: number) => void;
+  setUndoCount: (count: number) => void;
+  setReport: (count: number, reset?: boolean) => void;
   setDirty: (dirty: boolean, count?: number) => void;
   notify: (message: string, failed?: boolean) => void;
   closeResult: () => void;
@@ -34,6 +38,10 @@ export interface ToolbarMountOptions {
   onRestoreDraftOnly: () => Promise<{ filled: number; total: number }>;
   onDeleteDraft: () => Promise<void>;
   onChoose?: () => void;
+  onUndoFill?: (elements?: Element[], recovery?: ResultGroup[]) => Promise<string | undefined>;
+  onRetry?: (elements: Element[]) => Promise<string | undefined>;
+  getGroups?: () => ResultGroup[];
+  onResultField?: (element: Element, edit: boolean) => void;
   onRemember: () => Promise<RememberResult>;
   onSyncProfile: () => Promise<{ ok: boolean; msg: string }>;
   onHidePage: () => void;
@@ -172,6 +180,9 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
   let dirty = false;
   let edits = 0;
   let choices = 0;
+  let undoCount = 0;
+  let reportCount = 0;
+  let reportState = initialResultState();
   let filling = false;
   let saving = false;
   let fillResult: FillResult | null = null;
@@ -223,8 +234,35 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
     render();
   };
 
+  function attentionCount(result: FillResult) {
+    if (!reportCount || !opts.getGroups) return result.uncertain + result.empty;
+    return opts.getGroups().reduce((count, group) => count + group.rows.filter(row =>
+      row.status === 'failed' || row.status === 'uncertain' || row.status === 'empty').length, 0);
+  }
+
+  async function requestUndo(elements?: Element[], recovery?: ResultGroup[]) {
+    if (!opts.onUndoFill || filling || saving || reportState.busy) return;
+    const state = reportState;
+    state.busy = true;
+    state.message = recovery ? undefined : t('inline.undoBusy');
+    state.selected.clear();
+    render();
+    try {
+      const outcome = await opts.onUndoFill(elements, recovery);
+      if (state !== reportState || destroyed) return;
+      state.message = outcome;
+      if (!showResult && outcome) toast = { message: outcome, variant: 'info' };
+    } catch {
+      state.message = t('review.unsafe');
+      if (!showResult) toast = { message: state.message, variant: 'error' };
+    } finally {
+      state.busy = false;
+      if (!destroyed) render();
+    }
+  }
+
   const doFill = async () => {
-    if (filling) return;
+    if (filling || reportState.busy) return;
     filling = true;
     showResult = false;
     toast = null;
@@ -235,7 +273,7 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
       reviewScroll = 0;
       fillResult = result;
       draftCount = null;
-      showResult = result.uncertain + result.empty > 0;
+      showResult = attentionCount(result) > 0;
     } catch {
       toast = { message: t('popup.fill.error'), variant: 'error' };
     } finally {
@@ -245,7 +283,7 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
   };
 
   const doRestore = async (fn: () => Promise<{ filled: number; total: number }>) => {
-    if (filling) return;
+    if (filling || reportState.busy) return;
     filling = true;
     moreOpen = false;
     render();
@@ -342,7 +380,23 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
 
     const wrap = h('div', { style: { position: 'relative' } });
 
-    if (showResult && fillResult) {
+    if (showResult && reportCount && opts.getGroups) {
+      const field = (el: Element, edit: boolean) => {
+        closeResult();
+        opts.onResultField?.(el, edit);
+      };
+      wrap.appendChild(createFormResults({
+        groups: opts.getGroups(), t, state: reportState, onRetry: opts.onRetry, refresh: () => render(),
+        onClose: () => {
+          closeResult();
+          scope.querySelector<HTMLButtonElement>('[aria-expanded]')?.focus();
+        },
+        onLocate: el => field(el, false), onEdit: el => field(el, true),
+        onUndo: elements => void requestUndo(elements),
+        onRecover: groups => void requestUndo(undefined, groups),
+        onRefill: () => { void doFill(); },
+      }));
+    } else if (showResult && fillResult) {
       wrap.appendChild(createResultBubbleElement({
         result: fillResult,
         onClose: (reason) => {
@@ -410,8 +464,8 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
         }, svgIcon('more', 16)),
       );
     } else if (fillResult) {
-      const total = fillResult.filled + fillResult.uncertain + fillResult.empty;
-      const attention = fillResult.uncertain + fillResult.empty;
+      const attention = attentionCount(fillResult);
+      const total = fillResult.filled + attention;
       bar.append(h('button', {
         type: 'button',
         className: `fp-btn ${attention > 0 ? 'fp-btn-warn' : 'fp-btn-success'}`,
@@ -436,6 +490,31 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
         title: t('toolbar.fill'),
         onClick: (e) => { e.stopPropagation(); void doFill(); },
       }, svgIcon('bolt', 14), h('span', undefined, filling ? t('popup.filling') : t('toolbar.fill'))));
+    }
+
+    if (reportCount && !fillResult && opts.getGroups) {
+      const caption = t('review.open', { n: reportCount });
+      bar.append(h('button', {
+        type: 'button', className: 'fp-btn fp-btn-text fp-open-report', title: caption,
+        'aria-label': caption, 'aria-expanded': String(showResult),
+        onClick: e => {
+          e.stopPropagation();
+          showResult = !showResult;
+          render();
+          scope.querySelector<HTMLElement>(showResult ? '.fp-bubble' : '.fp-open-report')?.focus();
+        },
+      }, svgIcon('locate', 14), h('span', undefined, t('review.title'))));
+    }
+    if (undoCount > 0 && opts.onUndoFill) {
+      const caption = t('inline.undo', { n: undoCount });
+      bar.append(h('button', {
+        type: 'button', className: 'fp-icon-btn fp-undo-fill', disabled: filling || saving || reportState.busy,
+        title: caption, 'aria-label': caption,
+        onClick: e => {
+          e.stopPropagation();
+          if (e.isTrusted) void requestUndo();
+        },
+      }, svgIcon('undo', 16)));
     }
 
     const openPreview = opts.onPreview;
@@ -546,6 +625,19 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
       choices = count;
       render();
     },
+    setReport(count, reset) {
+      reportCount = count;
+      if (reset) reportState = initialResultState();
+      if (!count) showResult = false;
+      // A correction or partial undo invalidates the original fill totals.
+      if (count && !reset && fillResult) fillResult = null;
+      render(reset);
+    },
+    setUndoCount(count) {
+      if (undoCount === count) return;
+      undoCount = count;
+      render();
+    },
     setDirty(next, count = 0) {
       if (dirty === next && count === edits) return;
       edits = count;
@@ -555,7 +647,7 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
     closeResult,
     setFillResult(result) {
       fillResult = result;
-      showResult = result ? result.uncertain + result.empty > 0 : false;
+      showResult = result ? attentionCount(result) > 0 : false;
       render(true);
     },
   };
@@ -569,6 +661,8 @@ export async function mountToolbar(options: ToolbarMountOptions): Promise<Mounte
   let view: MountedToolbar | null = null;
   let pendingDraft: number | null | undefined = options.initialDraftCount;
   let pendingChoices = 0;
+  let pendingUndo = 0;
+  let pendingReport = 0;
   let pendingDirty: [boolean, number?] | undefined;
 
   const ui = await createShadowRootUi(options.ctx, {
@@ -582,6 +676,8 @@ export async function mountToolbar(options: ToolbarMountOptions): Promise<Mounte
       view = createToolbarView(container, { ...options, t });
       if (pendingDraft !== undefined) view.setDraftCount(pendingDraft);
       view.setChoices(pendingChoices);
+      view.setUndoCount(pendingUndo);
+      if (pendingReport) view.setReport(pendingReport);
       if (pendingDirty !== undefined) view.setDirty(...pendingDirty);
       return view;
     },
@@ -596,6 +692,8 @@ export async function mountToolbar(options: ToolbarMountOptions): Promise<Mounte
     unmount: () => ui.remove(),
     setDraftCount(count) { pendingDraft = count; view?.setDraftCount(count); },
     setChoices(n) { pendingChoices = n; view?.setChoices(n); },
+    setReport(n, reset) { pendingReport = n; view?.setReport(n, reset); },
+    setUndoCount(n) { pendingUndo = n; view?.setUndoCount(n); },
     setDirty(d, n) { pendingDirty = [d, n]; view?.setDirty(d, n); },
     notify(message, failed) { view?.notify(message, failed); },
     closeResult() { view?.closeResult(); },

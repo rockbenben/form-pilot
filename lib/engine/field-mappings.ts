@@ -1,5 +1,5 @@
 import { fillMode, type FillPolicy } from '@/lib/storage/fill-policy';
-import { readElementValue } from '@/lib/capture/element-value';
+import { fieldValue } from '@/lib/engine/field-value';
 import type { FieldTarget, MatchingRule } from '@/lib/storage/mapping-store';
 import { addMappingLabels, sameTarget, updateMappings } from '@/lib/storage/mapping-store';
 import type { FillResult } from './adapters/types';
@@ -19,7 +19,7 @@ function identity({ scan }: PlannedField) {
   const legend = element.closest('fieldset')?.querySelector(':scope > legend')?.textContent;
   const role = element.getAttribute('autocomplete')?.match(/\b(shipping|billing)\b/i)?.[0];
   const context = normalizeCustomKey(legend || '') + '|' + (role || '');
-  return (visible ? 'label:' : 'meta:') + hashSignatureParts(label, inputType, context);
+  return (visible ? 'label:' : 'meta:') + hashSignatureParts(label, inputType === 'custom-select' ? 'select' : inputType, context);
 }
 
 // Repeated labels need an explicit purpose, never a DOM position. Only use
@@ -166,7 +166,7 @@ export function mapFields(
     const mode = fillMode(policies, site, target?.field);
     if (mode === 'never') return { ...field, protected: true, value: '' };
     if (mode === 'ask') field = { ...field, ask: true };
-    if (target && readElementValue(field.scan.element)) occupied.add(field.scan.element);
+    if (target && fieldValue(field.scan.element)) occupied.add(field.scan.element);
     const rule = target && bestRule(target, variants);
     if (!rule && !preview) return field;
     if (rule) matched.set(id, rule);

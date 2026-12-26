@@ -165,6 +165,24 @@ In the fill preview and **Choose answers**, each field shows a confidence level 
 
 After changing or clearing a filled field, open **Review and save** to compare each correction with the original value. Changes default to the current site. Confirming a clear blocks that field across forms on this site for the current profile. The original answer stays available elsewhere. Remove the restriction in **Autofill settings** to resume filling. Cancel to leave saved settings unchanged.
 
+Click the bolt or arrow beside a field to inspect approved answers, their origins and match confidence. Choose a replacement or select **Edit on page**. If the field or answer changes while the menu is open, the extension stops the switch. Use **Review and save** to remember your correction.
+
+The toolbar undo button restores the last automatic or one-click fill in supported native inputs, text areas and single-select menus. It preserves manual edits, clears, answers you chose and values changed by the page. Undo stays in this document and resets on reload, navigation or profile changes. Saved answers remain intact.
+
+Open the toolbar’s fill results to review fields by form. Filter for blank fields, uncertain matches or failed writes. Select a field name to locate it or the pencil to review candidates and edit the field on the page.
+
+Check individual fields or a form heading to select its visible, reversible fields, then undo the selection. Changing filters clears the selection. You can still undo the remaining fields later.
+
+Choose **Batch retry** to select blank, uncertain or failed fields across forms, or open a single field’s recommendations. Review the source and confidence, choose between competing answers or enter your own. A label-only match requires an explicit choice. Retry skips fields that gained content during review. By default, successful corrections are remembered for this site. Uncheck that option for a one-time retry.
+
+Retry also supports custom menus, radio groups, checkboxes, date pickers and cascading selectors with readable selection states. Choose an available option or type the full label for a dynamic menu. Use `2027-04-15` for a date and `Region / City` for a path. Select **Yes** explicitly for a checkbox. Consent controls are excluded from retry.
+
+Existing selections are preserved across the entire radio group or picker. Only verified writes are remembered. If a date is ambiguous, options have identical labels or the page does not show the result, locate the control and choose manually.
+
+Use the toolbar to undo the current fill, or select fields or groups in the results panel and choose **Undo selected**. Manual edits and saved answers are preserved. The extension checks each widget before and after restoring it. If the page lacks a safe clear action, changes the control or rejects the reset, filter by **Cannot undo safely** and click the field name to inspect it.
+
+Open **Details** to compare the original, filled and current values and see recovery advice. Choose **Review undo** to check multiple fields together. Once a control loads or its clear button appears, choose **Recheck**. Select eligible fields individually or by form, then choose **Retry undo**. Rechecking clears the selection. Each field is checked again before restoring it. Changed values are preserved and unreadable values appear as unavailable. Undo records stay on this page until a refresh or a new fill batch.
+
 ### Manage autofill
 
 Open **Autofill settings** from the matching rules or saved answers page. Search by site, field or value, select individual answers or all visible results and review the values before enabling cross-site reuse. Turning sharing off keeps the original site's answer. Older choices lack a separate marker. Find and edit them by site in the full list.

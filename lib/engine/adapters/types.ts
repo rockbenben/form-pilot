@@ -36,6 +36,7 @@ export interface FieldMapping {
 }
 
 export interface FillResultItem {
+  failed?: boolean;
   formSignature?: string;
   element?: Element;  // reference to the actual DOM element
   resumePath: string;

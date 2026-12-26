@@ -121,8 +121,8 @@ export async function prepareFill(
     }
     const field: PlannedField = { scan: s, value: '' };
     plan.push(field);
-    if (s.inputType === 'radio') {
-      const group = radioGroup(el as HTMLInputElement);
+    if (s.inputType === 'radio' && el instanceof HTMLInputElement && el.type === 'radio') {
+      const group = radioGroup(el);
       group.forEach(r => radios.add(r));
       field.choices = group.filter(r => !r.matches(':disabled,[aria-disabled=true]'));
     } else if (s.inputType === 'select') {

@@ -1,6 +1,8 @@
 // @vitest-environment-options {"url": "https://destination.test/"}
 import { afterEach, expect, it, vi } from 'vitest';
-import { explainPreview, fillSuggestions, previewEvidence, suggestAnswers } from '@/lib/engine/manual-forms';
+import {
+  explainPreview, fillSuggestions, inlineSuggestions, manualValue, previewEvidence, suggestAnswers, switchInlineAnswer,
+} from '@/lib/engine/manual-forms';
 import { mapFields } from '@/lib/engine/field-mappings';
 import { prepareFill } from '@/lib/engine/orchestrator';
 import { createEmptyResume } from '@/lib/storage/types';
@@ -199,4 +201,40 @@ it('previews the learned value with its evidence and leaves weak matches uncheck
   expect(learned.plan[0]).toMatchObject({ value: 'One', match: {
     binding: partial.sourceId, skipBulk: false, evidence: { level: 'high', reason: 'learned' },
   } });
+});
+
+it('offers alternatives at an occupied field without weakening the default site preference', async () => {
+  const { input, page, rule, grants, blocked } = await fixture();
+  const local = rule(0, { site: location.origin, scope: 'site' });
+  const mapped = page(rule(1), local);
+  expect(suggestAnswers(mapped, grants, blocked)[0].options.map(o => o.value)).toEqual(['One']);
+  input.value = 'One';
+  const rows = inlineSuggestions(mapped, grants, [], new Map());
+  expect(rows[0].options.map(o => o.value)).toEqual(['One', 'Two']);
+  expect(rows[0].evidence?.reason).toBe('local');
+  expect(input.value).toBe('One');
+  const before = manualValue(input, true);
+  expect(switchInlineAnswer(rows[0], 1, before, rows, blocked)?.value).toBe('Two');
+  expect(input.value).toBe('Two');
+  expect(blocked.has(input)).toBe(true);
+});
+
+it('rejects stale inline choices after edits, grant revocation, policy changes or a different source', async () => {
+  const { input, page, rule, grants, blocked, target } = await fixture();
+  const mapped = page(rule(0));
+  const rows = inlineSuggestions(mapped, grants, [], new Map());
+  const [row] = rows;
+  const snapshot = manualValue(input, true);
+  input.value = 'Typed after opening';
+  expect(switchInlineAnswer(row, 0, snapshot, rows, blocked)).toBeUndefined();
+  expect(input.value).toBe('Typed after opening');
+  input.value = '';
+  for (const fresh of [
+    inlineSuggestions(mapped, new Set(), [], new Map()),
+    inlineSuggestions(mapped, grants, [{ ...target, mode: 'never' }], new Map()),
+    inlineSuggestions(page(rule(2, { site: rule(0).site })), grants, [], new Map()),
+    [{ ...row, target: { ...target, peers: [] } }],
+  ]) expect(switchInlineAnswer(row, 0, snapshot, fresh, blocked)).toBeUndefined();
+  expect(input.value).toBe('');
+  expect(switchInlineAnswer(row, 0, snapshot, rows, blocked)?.value).toBe('One');
 });

@@ -70,8 +70,10 @@ describe('ToolbarView remember toast persistence', () => {
 
   function mountView(onRemember: () => Promise<{ ok: boolean; msg: string; canSyncProfile?: boolean }>) {
     const onSyncProfile = vi.fn().mockResolvedValue({ ok: true, msg: 'Synced to profile' });
+    const onUndoFill = vi.fn();
     const view = createToolbarView(host, {
       t,
+      onUndoFill,
       initialPosition: { x: 20, y: 20 },
       onPositionSave: () => {},
       onFill: async () => ({ filled: 0, uncertain: 0, empty: 0, unrecognized: 0, items: [] }),
@@ -85,8 +87,25 @@ describe('ToolbarView remember toast persistence', () => {
     });
     cleanup = () => view.unmount();
     view.setDirty(true);
-    return { view, onSyncProfile };
+    return { view, onSyncProfile, onUndoFill };
   }
+
+  it('shows one undo action across toolbar states and ignores page-script clicks', () => {
+    const { view, onUndoFill } = mountView(vi.fn());
+    const buttons = () => host.querySelectorAll<HTMLButtonElement>('.fp-toolbar .fp-undo-fill');
+    expect(buttons()).toHaveLength(0);
+    view.setUndoCount(2);
+    expect(buttons()).toHaveLength(1);
+    expect(buttons()[0].getAttribute('aria-label')).toBe(t('inline.undo', { n: 2 }));
+    view.setFillResult({ filled: 2, uncertain: 0, empty: 0, unrecognized: 0, items: [] });
+    view.setUndoCount(1);
+    expect(buttons()).toHaveLength(1);
+    expect(buttons()[0].title).toBe(t('inline.undo', { n: 1 }));
+    buttons()[0].click();
+    expect(onUndoFill).not.toHaveBeenCalled();
+    view.setUndoCount(0);
+    expect(buttons()).toHaveLength(0);
+  });
 
   it('keeps the remember toast visible past 30s when canSyncProfile is true until dismissed or synced', async () => {
     vi.useFakeTimers();

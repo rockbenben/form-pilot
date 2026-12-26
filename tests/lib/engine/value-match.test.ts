@@ -81,6 +81,8 @@ describe('value-match · cross-site enums, salaries, and dates', () => {
           li.textContent = o;
           li.addEventListener('click', () => {
             picked[id] = o;
+            // A successful selection is reflected in the control, not only in the popup.
+            (inp as HTMLInputElement).value = o;
             dd.remove();
           });
           dd.appendChild(li);
