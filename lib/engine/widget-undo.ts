@@ -1,5 +1,5 @@
 import { setNativeChecked, setNativeValue } from '@/lib/capture/native-set';
-import { DATE_HOST, SELECT_HOST } from './doc-index';
+import { DATE_HOST, SELECT_HOST, hashSignatureParts } from './doc-index';
 import { disabled, linked, radios, tap, visible, widget, widgetSafe, type Widget } from './widget';
 
 export interface WidgetSnapshot {
@@ -15,6 +15,9 @@ export interface WidgetSnapshot {
   hasBackingValue: boolean;
   key: string;
   state: string;
+  // Rebound snapshots never carry the original DOM or hidden model values.
+  savedState?: string;
+  shape: string;
   action?: Element;
   writable: boolean;
 }
@@ -90,7 +93,11 @@ export function captureWidget(element: Element, inspectDisabled = false): Widget
     !ambiguous && !backing.length && !element.closest('.ant-select,.ant-picker,.el-select,.el-cascader,.el-date-editor,.ivu-select') &&
     !element.hasAttribute('data-value') && !element.hasAttribute('aria-valuetext') &&
     !panels.some(panel => panel.querySelector('[aria-selected=true]')) && element.value === value;
-  return { element, kind, value, root, owner, members, panels, options, backing, key, state, action, writable,
+  const shape = hashSignatureParts(JSON.stringify([kind, w.cascade, w.choices, members.map(node => [
+    node.tagName, node.getAttribute('role'), node.getAttribute('aria-label'),
+    node instanceof HTMLInputElement && [node.type, ...Array.from(node.labels ?? [], l => l.textContent)],
+  ])]), options, group?.querySelector('legend')?.textContent || '');
+  return { element, kind, value, root, owner, members, panels, options, backing, key, state, shape, action, writable,
     hasBackingValue: backing.some(node => !!node.value) };
 }
 
@@ -102,7 +109,9 @@ export function sameWidget(a: WidgetSnapshot, b: WidgetSnapshot) {
 }
 
 export function sameWidgetState(a: WidgetSnapshot, b: WidgetSnapshot) {
-  return sameWidget(a, b) && a.state === b.state;
+  return sameWidget(a, b) && (a.savedState
+    ? a.value === b.value && a.savedState === hashSignatureParts(b.state, '', '')
+    : a.state === b.state);
 }
 
 function checkedMember(snapshot: WidgetSnapshot) {

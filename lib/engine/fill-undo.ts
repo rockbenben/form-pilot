@@ -1,7 +1,8 @@
 import { linked, widget } from './widget';
 import { widgetIssue, captureWidget, restoreWidget, sameWidget, sameWidgetState, type WidgetSnapshot } from './widget-undo';
 import { setNativeValue } from '@/lib/capture/native-set';
-import { isSensitiveLabel } from '@/lib/capture/sensitive';
+import { hashSignatureParts } from './doc-index';
+import { isSensitiveLabel, MAX_FIELD_SIZE } from '@/lib/capture/sensitive';
 import { manualValue } from './manual-forms';
 
 export type UndoReason = 'ready' | 'changed' | 'unavailable' | 'identity' | 'options' | 'clear' | 'rejected' | 'restored' | 'missing';
@@ -15,11 +16,27 @@ export interface UndoDetail {
   checkbox?: boolean;
 }
 
+export interface SavedUndo {
+  kind: string;
+  before: string;
+  after: string;
+  shape: string;
+  widget?: { original: string; filled: string; writable: boolean };
+  selection?: { original: number; filled: number };
+}
+
 type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
 function state(el: Control) {
   const option = el instanceof HTMLSelectElement ? el.options[el.selectedIndex] : undefined;
-  return { value: el.value, option, label: option?.label };
+  const caption = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/)
+    .map(id => id && el.ownerDocument.getElementById(id)?.textContent);
+  const shape = hashSignatureParts(JSON.stringify([el.getAttribute('aria-label'), caption, el.getAttribute('placeholder')]),
+    JSON.stringify(Array.from(el.labels ?? [], label => label.textContent)),
+    el instanceof HTMLSelectElement ? JSON.stringify(Array.from(el.options, o =>
+      [o.label, o.value, o.matches(':disabled,[aria-disabled=true]')])) : '');
+  return { value: el.value, kind: el instanceof HTMLSelectElement ? 'select' : el.type,
+    option, label: option?.label, index: option?.index ?? -1, shape };
 }
 
 type State = ReturnType<typeof state>;
@@ -68,6 +85,7 @@ export class FillUndo {
   private failed = new Map<Element, Entry>();
   private rejected = new WeakSet<Entry>();
   private previews = new WeakMap<UndoDetail, { entry: Entry; action?: Element }>();
+  private detached = new WeakMap<UndoDetail, { element: Element; batch: Map<Element, Entry> }>();
   private revisions = new WeakMap<Element, number>();
 
   get size() { return this.entries.size; }
@@ -78,7 +96,7 @@ export class FillUndo {
 
   clear() {
     this.failed.clear();
-    this.entries.clear();
+    this.entries = new Map();
     this.revisions = new WeakMap();
   }
 
@@ -187,6 +205,7 @@ export class FillUndo {
       const option = before.option;
       if (!safe) detail.reason = 'unavailable';
       else if (unchanged(el, before)) detail.reason = 'restored';
+      else if (el instanceof HTMLSelectElement && state(el).shape !== after.shape) detail.reason = 'options';
       else if (!unchanged(el, after)) detail.reason = 'changed';
       else if (option && (!(el instanceof HTMLSelectElement) || el.options[option.index] !== option ||
         option.value !== before.value || option.label !== before.label)) detail.reason = 'options';
@@ -197,6 +216,68 @@ export class FillUndo {
       if (this.rejected.has(entry)) detail.reason = 'rejected';
       if (recheck) this.previews.set(detail, { entry, action });
     }
+    return detail;
+  }
+
+  save(el: Element): SavedUndo | undefined {
+    const entry = this.entries.get(el) ?? this.failed.get(el);
+    if (!entry || entry.type === 'unsafe') return;
+    const { before, after } = entry;
+    if (before.value.length > MAX_FIELD_SIZE || after.value.length > MAX_FIELD_SIZE) return;
+    if (entry.type === 'widget') {
+      const { before, after } = entry;
+      if (before.value || !after.value || before.backing.length || after.backing.length) return;
+      return { kind: before.kind, before: before.value, after: after.value, shape: after.shape,
+        widget: { original: before.savedState ?? hashSignatureParts(before.state, '', ''),
+          filled: hashSignatureParts(after.state, '', ''), writable: before.writable } };
+    }
+    const a = entry.before;
+    const b = entry.after;
+    if (a.shape !== b.shape || a.kind !== b.kind) return;
+    return { kind: a.kind, before: a.label ?? a.value, after: b.label ?? b.value, shape: a.shape,
+      ...(a.kind === 'select' && { selection: { original: a.index, filled: b.index } }) };
+  }
+
+  // The caller supplies a candidate from the page/form matcher. Bind a preview
+  // to this control without making it eligible for unattended undo.
+  rebind(el: Element, saved: SavedUndo): UndoDetail | undefined {
+    if (this.has(el) || this.revisions.has(el) || !saved || typeof saved.before !== 'string' ||
+        typeof saved.after !== 'string' || saved.before.length > MAX_FIELD_SIZE || saved.after.length > MAX_FIELD_SIZE) return;
+    const issue = (current: string, reason: UndoReason): UndoDetail => ({ element: el, reason, current,
+      before: saved.before, after: saved.after, checkbox: saved.kind === 'checkbox', retryable: false });
+    let entry: Entry;
+    if (saved.widget) {
+      const after = captureWidget(el);
+      if (!after || after.kind !== saved.kind || saved.before || after.backing.length || !saved.widget.original) return;
+      if (after.shape !== saved.shape) return issue(after.value, 'options');
+      if (after.value !== saved.after || hashSignatureParts(after.state, '', '') !== saved.widget.filled) {
+        return issue(after.value, after.value === '' ? 'restored' : 'changed');
+      }
+      entry = { type: 'widget', after, before: { ...after, value: '', writable: saved.widget.writable,
+        savedState: saved.widget.original } };
+    } else {
+      if (widget(el) || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ||
+        el instanceof HTMLSelectElement)) return;
+      const key = identity(el);
+      if (!key) return;
+      const after = state(el);
+      if (saved.kind !== after.kind) return;
+      const current = after.label ?? after.value;
+      if (after.shape !== saved.shape) return issue(current, el instanceof HTMLSelectElement ? 'options' : 'identity');
+      if (current !== saved.after) return issue(current, current === saved.before ? 'restored' : 'changed');
+      let before = { ...after, value: saved.before };
+      if (el instanceof HTMLSelectElement) {
+        const original = saved.selection?.original;
+        if (original === undefined || !Number.isInteger(original) || original < -1 || original >= el.options.length ||
+            saved.selection?.filled !== after.index) return issue(current, 'options');
+        const option = el.options[original];
+        if ((option?.label ?? '') !== saved.before) return issue(current, 'options');
+        before = { ...before, index: original, option, label: option?.label, value: option?.value ?? '' };
+      }
+      entry = { type: 'native', element: el, key, before, after, form: el.form };
+    }
+    const detail = this.check(el, entry, true);
+    if (detail.retryable) this.detached.set(detail, { element: el, batch: this.entries });
     return detail;
   }
 
@@ -225,8 +306,13 @@ export class FillUndo {
     const failures = this.failed;
     for (const [el, detail] of work) {
       if (batch !== this.entries || !active()) break;
-      const entry = batch.get(el) ?? (detail && failures.get(el));
       const token = detail && this.previews.get(detail);
+      const detached = detail && this.detached.get(detail);
+      if (detached && token && detached.batch === batch && detached.element === el &&
+          !this.has(el) && !this.revisions.has(el)) {
+        failures.set(el, token.entry);
+      }
+      const entry = batch.get(el) ?? (detail && failures.get(el));
       if (detail) this.previews.delete(detail);
       if (!entry || (detail && token?.entry !== entry)) {
         if (detail) unsafe.add(el);

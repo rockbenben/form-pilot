@@ -20,6 +20,8 @@ export interface ToolbarController {
   setDraftCount: (count: number | null) => void;
   setChoices: (count: number) => void;
   setUndoCount: (count: number) => void;
+  setPrevious: (count: number) => void;
+  setProgress: (caption: string) => void;
   setReport: (count: number, reset?: boolean) => void;
   setDirty: (dirty: boolean, count?: number) => void;
   notify: (message: string, failed?: boolean) => void;
@@ -38,6 +40,8 @@ export interface ToolbarMountOptions {
   onRestoreDraftOnly: () => Promise<{ filled: number; total: number }>;
   onDeleteDraft: () => Promise<void>;
   onChoose?: () => void;
+  onCheck?: () => void;
+  onPrevious?: () => Promise<string | undefined>;
   onUndoFill?: (elements?: Element[], recovery?: ResultGroup[]) => Promise<string | undefined>;
   onRetry?: (elements: Element[]) => Promise<string | undefined>;
   getGroups?: () => ResultGroup[];
@@ -181,6 +185,8 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
   let edits = 0;
   let choices = 0;
   let undoCount = 0;
+  let previous = 0;
+  let progress = '';
   let reportCount = 0;
   let reportState = initialResultState();
   let filling = false;
@@ -240,15 +246,15 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
       row.status === 'failed' || row.status === 'uncertain' || row.status === 'empty').length, 0);
   }
 
-  async function requestUndo(elements?: Element[], recovery?: ResultGroup[]) {
+  async function requestUndo(elements?: Element[], recovery?: ResultGroup[], resume = false) {
     if (!opts.onUndoFill || filling || saving || reportState.busy) return;
     const state = reportState;
     state.busy = true;
-    state.message = recovery ? undefined : t('inline.undoBusy');
+    state.message = recovery || resume ? undefined : t('inline.undoBusy');
     state.selected.clear();
     render();
     try {
-      const outcome = await opts.onUndoFill(elements, recovery);
+      const outcome = resume ? await opts.onPrevious?.() : await opts.onUndoFill(elements, recovery);
       if (state !== reportState || destroyed) return;
       state.message = outcome;
       if (!showResult && outcome) toast = { message: outcome, variant: 'info' };
@@ -505,6 +511,25 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
         },
       }, svgIcon('locate', 14), h('span', undefined, t('review.title'))));
     }
+    if (progress && opts.onCheck) {
+      bar.append(h('button', {
+        type: 'button', className: 'fp-btn fp-btn-tint fp-flow-check', disabled: filling || saving || reportState.busy,
+        title: t('flow.check') + ' · ' + progress,
+        onClick: e => {
+          e.stopPropagation();
+          if (e.isTrusted) opts.onCheck?.();
+        },
+      }, t('flow.check'), ' ', progress));
+    }
+    if (previous && opts.onPrevious) {
+      bar.append(h('button', {
+        type: 'button', className: 'fp-btn fp-btn-tint fp-previous-fill', disabled: filling || saving || reportState.busy,
+        onClick: e => {
+          e.stopPropagation();
+          if (e.isTrusted) void requestUndo(undefined, undefined, true);
+        },
+      }, svgIcon('undo', 14), t('resumeFill.open', { n: previous })));
+    }
     if (undoCount > 0 && opts.onUndoFill) {
       const caption = t('inline.undo', { n: undoCount });
       bar.append(h('button', {
@@ -633,6 +658,16 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
       if (count && !reset && fillResult) fillResult = null;
       render(reset);
     },
+    setProgress(caption) {
+      if (caption === progress) return;
+      progress = caption;
+      render();
+    },
+    setPrevious(count) {
+      if (previous === count) return;
+      previous = count;
+      render();
+    },
     setUndoCount(count) {
       if (undoCount === count) return;
       undoCount = count;
@@ -661,6 +696,8 @@ export async function mountToolbar(options: ToolbarMountOptions): Promise<Mounte
   let view: MountedToolbar | null = null;
   let pendingDraft: number | null | undefined = options.initialDraftCount;
   let pendingChoices = 0;
+  let pendingPrevious = 0;
+  let pendingProgress = '';
   let pendingUndo = 0;
   let pendingReport = 0;
   let pendingDirty: [boolean, number?] | undefined;
@@ -676,6 +713,8 @@ export async function mountToolbar(options: ToolbarMountOptions): Promise<Mounte
       view = createToolbarView(container, { ...options, t });
       if (pendingDraft !== undefined) view.setDraftCount(pendingDraft);
       view.setChoices(pendingChoices);
+      view.setPrevious(pendingPrevious);
+      view.setProgress(pendingProgress);
       view.setUndoCount(pendingUndo);
       if (pendingReport) view.setReport(pendingReport);
       if (pendingDirty !== undefined) view.setDirty(...pendingDirty);
@@ -693,6 +732,8 @@ export async function mountToolbar(options: ToolbarMountOptions): Promise<Mounte
     setDraftCount(count) { pendingDraft = count; view?.setDraftCount(count); },
     setChoices(n) { pendingChoices = n; view?.setChoices(n); },
     setReport(n, reset) { pendingReport = n; view?.setReport(n, reset); },
+    setProgress(caption) { pendingProgress = caption; view?.setProgress(caption); },
+    setPrevious(n) { pendingPrevious = n; view?.setPrevious(n); },
     setUndoCount(n) { pendingUndo = n; view?.setUndoCount(n); },
     setDirty(d, n) { pendingDirty = [d, n]; view?.setDirty(d, n); },
     notify(message, failed) { view?.notify(message, failed); },

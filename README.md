@@ -167,7 +167,7 @@ After changing or clearing a filled field, open **Review and save** to compare e
 
 Click the bolt or arrow beside a field to inspect approved answers, their origins and match confidence. Choose a replacement or select **Edit on page**. If the field or answer changes while the menu is open, the extension stops the switch. Use **Review and save** to remember your correction.
 
-The toolbar undo button restores the last automatic or one-click fill in supported native inputs, text areas and single-select menus. It preserves manual edits, clears, answers you chose and values changed by the page. Undo stays in this document and resets on reload, navigation or profile changes. Saved answers remain intact.
+The toolbar undo button restores the last automatic or one-click fill in supported native inputs, text areas and single-select menus. It preserves manual edits, clears, answers you chose and values changed by the page. Saved answers remain intact.
 
 Open the toolbar’s fill results to review fields by form. Filter for blank fields, uncertain matches or failed writes. Select a field name to locate it or the pencil to review candidates and edit the field on the page.
 
@@ -181,7 +181,19 @@ Existing selections are preserved across the entire radio group or picker. Only 
 
 Use the toolbar to undo the current fill, or select fields or groups in the results panel and choose **Undo selected**. Manual edits and saved answers are preserved. The extension checks each widget before and after restoring it. If the page lacks a safe clear action, changes the control or rejects the reset, filter by **Cannot undo safely** and click the field name to inspect it.
 
-Open **Details** to compare the original, filled and current values and see recovery advice. Choose **Review undo** to check multiple fields together. Once a control loads or its clear button appears, choose **Recheck**. Select eligible fields individually or by form, then choose **Retry undo**. Rechecking clears the selection. Each field is checked again before restoring it. Changed values are preserved and unreadable values appear as unavailable. Undo records stay on this page until a refresh or a new fill batch.
+Open **Details** to compare the original, filled and current values and see recovery advice. Choose **Review undo** to check multiple fields together. Once a control loads or its clear button appears, choose **Recheck**. Select eligible fields individually or by form, then choose **Retry undo**. Rechecking clears the selection. Each field is checked again before restoring it. Changed values are preserved and unreadable values appear as unavailable.
+
+After a refresh or a form update, choose **Review previous fill** in the toolbar. Compare the values, identify the original field when prompted and select only the changes to undo. If fields are still loading, choose **Recheck**. Matching alone does not write anything to the page. Manual edits and clears are protected.
+
+For multi-step forms, **Review previous fill** groups records by step. FormPilot recognizes step indicators, numbered step URLs and navigation such as **Next** within one site. Expand another step to review its original and filled values. Return to that step on the website to check the live values and undo selected fields. Identically named fields on other steps stay separate.
+
+Choose **Review before submitting** to see progress across visited steps, missing required fields, invalid values and failed fills. Optional blanks count toward the total but do not raise an issue. The current step shows live values. Other steps show their last checked status. Progress snapshots exclude answer values. Select **Go to field** to return and correct a field on the website. Save any changes before leaving. If the website does not provide a direct route, return using its own controls. Use **Recheck** to refresh the review. The extension never submits the form.
+
+Open **Fix multiple fields** to choose suggested answers or enter your own for missing required fields, invalid values and failed fills. Select fields, review the changes by step and confirm. Locate manually edited or cleared fields to correct them yourself.
+
+FormPilot tries the current step immediately and checks the result. Confirmed answers for other steps stay in extension session storage for up to 30 minutes. When you return, FormPilot verifies the field, recommendation and current value before filling. It preserves existing content unless you explicitly approved replacing an invalid value that is still unchanged. You can edit or cancel pending answers in the same panel. Closing the tab clears them. Corrections do not update your profile.
+
+Recovery is available for up to 30 minutes in the same tab, origin and profile. Each record is matched only on its original URL and step. The extension uses browser session storage for supported fields’ original and filled values, matching information and edit flags. It does not save subsequent edits as part of the recovery record. Closing the tab clears its records.
 
 ### Manage autofill
 

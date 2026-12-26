@@ -4,7 +4,7 @@ import { applyElementDirection, type Locale, type TranslateFn } from '@/lib/i18n
 import { h, svgIcon } from '@/lib/ui/dom-icons';
 import { ensureInjectStyles } from '@/lib/ui/inject-css';
 
-const css = `
+export const undoReviewStyles = `
   dialog.fp-scope { width:min(580px,94vw); max-height:90dvh; box-sizing:border-box; padding:18px;
     text-align:start; overflow-wrap:anywhere; border:0; border-radius:16px;
     background:var(--fp-surface); box-shadow:var(--fp-shadow) }
@@ -112,7 +112,7 @@ export function reviewUndo(groups: ResultGroup[], inspect: (el: Element) => Undo
     h('div', undefined, h('h2', { id: 'title' }, t('recovery.title')), h('p', { id: 'hint' }, t('recovery.hint'))),
     list, h('footer', undefined, checkAgain, cancel, apply));
   applyElementDirection(dialog, locale);
-  root.append(h('style', undefined, css), dialog);
+  root.append(h('style', undefined, undoReviewStyles), dialog);
   render();
   return new Promise(resolve => {
     function finish(details: UndoDetail[] | null) {

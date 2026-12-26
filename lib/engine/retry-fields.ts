@@ -1,3 +1,4 @@
+import { hashSignatureParts } from './doc-index';
 import { readElementValue } from '@/lib/capture/element-value';
 import { isSensitiveLabel } from '@/lib/capture/sensitive';
 import { sameTarget, type FieldTarget } from '@/lib/storage/mapping-store';
@@ -41,7 +42,20 @@ function identity(el: Element) {
     el instanceof HTMLSelectElement && Array.from(el.options, o => [o.value, choiceLabel(o), o.disabled])]);
 }
 
-const snapshots = new WeakMap<RetryRow, { owner: HTMLFormElement | null; key: string }>();
+const snapshots = new WeakMap<RetryRow, { owner: HTMLFormElement | null; key: string; replace?: string }>();
+
+function invalidValue(el: Element) {
+  if (!eligible(el) || el instanceof HTMLSelectElement || !el.value ||
+      !el.matches(':invalid,[aria-invalid=true]') || el.matches('[data-formpilot-restored]')) return;
+  return manualValue(el) ?? undefined;
+}
+
+export function retryStamp(row: RetryRow) {
+  const state = snapshots.get(row)!;
+  return hashSignatureParts(state.key, JSON.stringify([row.target.field, row.label, row.choices]),
+    JSON.stringify([state.replace, ...['min', 'max', 'step', 'maxlength', 'minlength', 'pattern', 'required', 'aria-required']
+      .map(attr => row.element.getAttribute(attr))]));
+}
 
 function empty(el: Element) {
   if (el.matches(':focus-within,[data-formpilot-restored]')) return false;
@@ -62,7 +76,7 @@ function selectLabels(el: HTMLSelectElement) {
 }
 
 export function retryRows(page: MappedPage, groups: ResultGroup[], suggestions: Suggestion[],
-  grants: ReadonlySet<string> = new Set()): RetryRow[] {
+  grants: ReadonlySet<string> = new Set(), check = false): RetryRow[] {
   const ids = new Map(page.plan.map((field, id) => [field.scan.element, id]));
   const approved = new Map(suggestions.map(s => [s.element, s]));
   const result: RetryRow[] = [];
@@ -70,7 +84,8 @@ export function retryRows(page: MappedPage, groups: ResultGroup[], suggestions: 
     for (const { element, label, status } of group.rows) {
       if (status !== 'empty' && status !== 'uncertain' && status !== 'failed') continue;
       const id = ids.get(element);
-      if (id === undefined || page.occupied.has(element) || !empty(element)) continue;
+      if (id === undefined) continue;
+      if (check ? manualValue(element, true) === null : page.occupied.has(element) || !empty(element)) continue;
       const field = page.plan[id];
       const target = page.targets.get(id);
       if (!target || target.site !== location.origin || field.protected || isProtected(field.scan, true) ||
@@ -110,7 +125,8 @@ export function retryRows(page: MappedPage, groups: ResultGroup[], suggestions: 
         }
       }
       const row = { element, label, target, options, choices, form: group.label, kind: state?.kind, cascade: state?.cascade };
-      snapshots.set(row, { owner: owner(element), key: identity(element) });
+      snapshots.set(row, { owner: owner(element), key: identity(element),
+        replace: check ? invalidValue(element) : undefined });
       result.push(row);
     }
   }
@@ -118,7 +134,7 @@ export function retryRows(page: MappedPage, groups: ResultGroup[], suggestions: 
 }
 
 export async function retrySelected(edits: RetryEdit[], fresh: RetryRow[], blocked: WeakSet<Element>,
-  guard: () => boolean = () => true) {
+  guard: () => boolean = () => true, untouched: (el: Element) => boolean = () => true) {
   const current = new Map(fresh.map(row => [row.element, row]));
   const failed = new Set<Element>();
   const skipped = new Set<Element>();
@@ -128,8 +144,11 @@ export async function retrySelected(edits: RetryEdit[], fresh: RetryRow[], block
     const next = current.get(element);
     const before = snapshots.get(row);
     const choice = row.options.find(o => o.value === value);
-    const live = () => guard() && element.isConnected && owner(element) === before?.owner && target.site === location.origin;
-    if (!next || !before || !live() || !empty(element) || identity(element) !== before.key ||
+    const live = () => guard() && untouched(element) && element.isConnected && owner(element) === before?.owner && target.site === location.origin;
+    const writable = before?.replace !== undefined
+      ? !element.matches(':focus-within') && invalidValue(element) === before.replace
+      : empty(element);
+    if (!next || !before || !live() || !writable || identity(element) !== before.key ||
         next.label !== label || next.form !== row.form || JSON.stringify(next.choices) !== JSON.stringify(row.choices) ||
         !sameTarget(target, next.target) || (choice && !next.options.some(o =>
           o.value === value && o.sourceId === choice.sourceId && o.site === choice.site))) {

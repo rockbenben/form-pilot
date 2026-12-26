@@ -1,6 +1,8 @@
 import { isDashboardSection } from '@/lib/ui/resume-section';
+import { registerFillSessions } from '@/lib/storage/fill-session';
 
 export default defineBackground(() => {
+  registerFillSessions();
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== chrome.runtime.id) return;
     if (message?.type === 'OPEN_FILL_PREVIEW' && sender.tab?.active) {

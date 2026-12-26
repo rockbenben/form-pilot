@@ -1,3 +1,10 @@
+import { planFixes, type FixEdit } from '@/lib/engine/flow-fixes';
+import { reviewSteps } from '@/components/toolbar/flow-check';
+import { progress, type CheckStep } from '@/lib/engine/flow-check';
+import { stepControl } from '@/lib/engine/form-step';
+import { resumeDocument } from '@/lib/storage/fill-session';
+import { FillHistory, type PreviousField } from '@/lib/engine/fill-history';
+import { reviewPrevious } from '@/components/toolbar/previous-fill';
 import { widget, widgetActivation } from '@/lib/engine/widget';
 import { radioGroup } from '@/lib/engine/heuristic/choices';
 import { locateField, summarizeFill } from '@/lib/ui/fill-review';
@@ -8,7 +15,7 @@ import { fillMode, loadPolicies, policyKey } from '@/lib/storage/fill-policy';
 import { fieldValue } from '@/lib/engine/field-value';
 import { chooseAnswers, reviewManualRows } from '@/components/toolbar/manual-review';
 import {
-  explainPreview, fillReviewed, inlineSuggestions, manualValue, previewEvidence,
+  accepts, explainPreview, fillReviewed, inlineSuggestions, manualValue, previewEvidence,
   suggestAnswers, switchInlineAnswer, type Suggestion,
 } from '@/lib/engine/manual-forms';
 import { mountInlineAnswers } from '@/components/toolbar/inline-answers';
@@ -118,7 +125,155 @@ export default defineContentScript({
     let appendAutomatic = false;
     const { edits } = feedback;
     const blocked = new WeakSet<Element>();
+    const history = new FillHistory(undo, blocked);
+    const manualChanges = new WeakSet<Element>();
+    let checkCaption = '';
+    function updateCheck(page?: MappedPage) {
+      if (hidden || currentOverride === 'never') return [];
+      const steps = history.check(report, page);
+      const total = progress(steps);
+      checkCaption = total ? total.filled + '/' + total.total + (total.issues ? ' · ' + t('flow.issues') + ' ' + total.issues : '') : '';
+      const pending = history.pendingCount;
+      if (pending) checkCaption = [checkCaption, t('fix.queued', { n: pending })].filter(Boolean).join(' · ');
+      toolbar?.setProgress(checkCaption);
+      return steps;
+    }
+
+    async function applyQueued(page: MappedPage, steps: CheckStep[], active: () => boolean) {
+      const revision = matchRevision;
+      const current = steps.find(s => s.current);
+      const ready = history.queued.filter(fix => current?.fields.some(field => field.key === fix.key && !field.unavailable));
+      const summary = (filled = 0, failed = 0) => t('fix.summary', { filled, failed,
+        pending: history.pendingCount, skipped: ready.length - filled - failed });
+      if (!current || !ready.length) return summary();
+      const guard = () => active() && revision === matchRevision && !history.changedStep &&
+        !hidden && currentOverride !== 'never' && !document.hidden;
+      const rows = history.fixes;
+      const untouched = (el: Element) => !manualChanges.has(el) && history.untouched(el);
+      const edits = ready.flatMap(fix => {
+        const field = current.fields.find(f => f.key === fix.key);
+        const row = rows.get(fix.key);
+        const element = history.target(fix.key);
+        if (element) blocked.add(element);
+        if (!field?.fix || !row || field.fix.locked || !element || element !== row.element ||
+            field.fix.stamp !== fix.stamp || !untouched(element) || !accepts(element, fix.value) ||
+            (fix.candidate && !field.fix.options.includes(fix.value))) return [];
+        return [{ row, value: fix.value }];
+      });
+      // Claim exactly the versions that were checked. A reload, cancellation or
+      // concurrent refresh must not replay a confirmed correction.
+      if (!guard() || !await history.change(ready.map(fix => ({
+        order: current.order, key: fix.key, fix: null, expected: fix.time,
+      })))) return t('fix.storage');
+      if (!guard()) return summary();
+      const finish = undo.snapshot(edits.map(edit => edit.row.element));
+      const result = await retrySelected(edits, [...rows.values()], blocked, guard, untouched);
+      if (!guard()) return summary();
+      const success = result.filled.filter(({ element }) => {
+        if (!untouched(element)) return false;
+        if (!element.matches(':invalid,[aria-invalid=true]')) return true;
+        result.failed.add(element);
+        return false;
+      });
+      const written = success.map(row => row.element);
+      finish(written, true);
+      recordBatch(page, written, true);
+      const statuses = new Map<Element, 'filled' | 'failed'>();
+      for (const el of written) statuses.set(el, 'filled');
+      for (const el of result.failed) if (untouched(el)) statuses.set(el, 'failed');
+      report.record(page, statuses, false);
+      pendingChoices = pendingChoices.filter(el => el.isConnected && !blocked.has(el) && !fieldValue(el));
+      toolbar?.setChoices(pendingChoices.length);
+      toolbar?.setUndoCount(undo.size);
+      toolbar?.setReport(report.size);
+      const fresh = await planPage(true);
+      if (guard()) updateCheck(fresh.page);
+      return summary(written.length, result.failed.size);
+    }
+
+    async function openCheck() {
+      if (manualDialog || hidden || currentOverride === 'never') return;
+      const controller = manualDialog = new AbortController();
+      const active = () => !controller.signal.aborted && !hidden && !document.hidden && !history.changedStep;
+      try {
+        let preview: CheckStep[] = [];
+        const scan = async () => {
+          const { page } = await planPage(true);
+          preview = active() ? updateCheck(page) : [];
+          return preview;
+        };
+        const apply = async (edits: FixEdit[]) => {
+          const revision = matchRevision;
+          const { page } = await planPage(true);
+          if (!active() || revision !== matchRevision) return t('retry.stale');
+          const fresh = updateCheck(page);
+          let changes;
+          try { changes = planFixes(edits, preview, fresh, history.fixes); }
+          catch { return t('retry.stale'); }
+          if (!await history.change(changes)) return t('fix.storage');
+          if (!active() || revision !== matchRevision) return t('retry.stale');
+          if (changes.every(change => !change.fix)) return t('fix.cancelled');
+          return applyQueued(page, fresh, active);
+        };
+        const chosen = await reviewSteps(scan, locale, t, controller.signal, apply);
+        if (!chosen || !active()) return;
+        const { step, field } = chosen;
+        const fresh = await scan();
+        if (!active() || !fresh.some(s => s.order === step.order && s.fields.some(f => f.key === field.key))) {
+          toolbar?.notify(t('review.unavailable'), true);
+          return;
+        }
+        if (step.current) {
+          if (!locateField(history.target(field.key))) toolbar?.notify(t('review.unavailable'), true);
+          return;
+        }
+        const target = history.destination(step.order);
+        if (target && target !== location.href && !window.confirm(t('flow.leave'))) return;
+        const url = await history.requestFocus(step.order, field.key);
+        if (!active()) return;
+        if (url && url !== location.href) {
+          const nav = (window as Window & { navigation?: {
+            entries(): { url: string; key: string }[];
+            traverseTo(key: string): { finished: Promise<unknown> };
+          } }).navigation;
+          const entry = nav?.entries().reverse().find(entry => entry.url === url);
+          if (nav && entry) {
+            await nav.traverseTo(entry.key).finished;
+            return;
+          }
+          if (Array.from(document.links).some(link => link.href === url && !link.hasAttribute('download'))) {
+            location.assign(url);
+            return;
+          }
+        }
+        const tabs = Array.from(document.querySelectorAll<HTMLElement>('[role=tab]:not(:disabled):not([aria-disabled=true])'))
+          .filter(tab => tab.textContent?.trim() === step.title && !tab.closest('a,button:not([type=button]),[hidden],[inert],input,select,textarea'));
+        if (url === location.href && step.title && tabs.length === 1) {
+          tabs[0].click();
+          return;
+        }
+        toolbar?.notify(t('flow.unavailable'));
+      } catch {
+        toolbar?.notify(t('review.unavailable'), true);
+      } finally {
+        manualDialog = undefined;
+      }
+    }
+
+    let expirePrevious: ReturnType<typeof setTimeout> | undefined;
+    function updatePrevious() {
+      clearTimeout(expirePrevious);
+      const rows = history.reviewRows;
+      toolbar?.setPrevious(rows.length);
+      if (rows.length) expirePrevious = setTimeout(updatePrevious,
+        Math.max(1, Math.min(...rows.map(row => row.time)) + 30 * 60_000 - Date.now()));
+    }
+    function recordBatch(page: MappedPage, elements: Element[], append: boolean) {
+      history.record(page, elements, append);
+      updatePrevious();
+    }
     let pendingChoices: Element[] = [];
+    let checkTimer: ReturnType<typeof setTimeout> | undefined;
     let editTimer: ReturnType<typeof setTimeout> | undefined;
     let manualDialog: AbortController | undefined;
     const canPrompt = () => !hidden && currentOverride !== 'never' &&
@@ -131,12 +286,17 @@ export default defineContentScript({
         inline?.destroy();
         inline = opened = undefined;
         undo.clear();
+        history.reset();
+        checkCaption = '';
+        toolbar?.setProgress('');
+        updatePrevious();
         report.clear();
         toolbar?.setReport(0, true);
         appendAutomatic = false;
         toolbar?.setUndoCount(0);
       }
       manualDialog?.abort();
+      clearTimeout(checkTimer);
       clearTimeout(editTimer);
       clearTimeout(autoDraftTimer);
       feedback.reset(clearChoices);
@@ -188,10 +348,11 @@ export default defineContentScript({
         ? Object.fromEntries(Object.entries(formEntries).filter(([key]) => !linked.has(key))) : formEntries;
       const base = await prepareFill(document, resume ?? createEmptyResume('_', '_'), adapter, memory,
         generic, domainPrefs, currentDomain, profileDomainPrefs, skipSensitive);
-      const sources = preview || rules.length ? mappingSources(context, await ensureLocale(), document) : [];
+      const sources = preview || rules.length || history.tracking ? mappingSources(context, await ensureLocale(), document) : [];
       if (url !== window.location.href) throw new Error('Page changed');
       const page = mapFields(base, sources, rules, location.origin, profileId, preview, policies);
       if (preview) explainPreview(page, grants, policies, contexts, blocked);
+      history.contexts.set(page, { grants, suggestions: inlineSuggestions(page, grants, policies, contexts) });
       return { page, base, url, adapter, currentDomain, resume, formEntries, policies, grants, contexts };
     }
 
@@ -219,8 +380,13 @@ export default defineContentScript({
     async function handleFill(confirmed?: { review: Review; edits: FillEdit[] }): Promise<FillResult & { mappings?: number | 'failed'; reviewNeeded?: boolean }> {
       if (manualDialog) throw new Error('Review in progress');
       discardReview();
+      if (history.changedStep) resetManual();
       const revision = matchRevision;
       const { page, url, adapter, currentDomain, resume, formEntries, policies, grants, contexts } = await planPage(!!confirmed);
+      await history.load(page.profileId);
+      if (history.changedStep || revision !== matchRevision || location.href !== url) throw new Error('Stale form');
+      if (history.needsScan) history.scan(page);
+      if (history.tracking) updateCheck(page);
       const { plan } = page;
       if (confirmed && (confirmed.review.url !== url ||
         !validateEdits(confirmed.review.page.plan, confirmed.review.rows, plan, confirmed.edits))) {
@@ -254,15 +420,17 @@ export default defineContentScript({
           (element, value) => writes.set(element, value),
           () => revision === matchRevision && location.href === url && !hidden && currentOverride !== 'never');
         const stable = [...writes].filter(([el, value]) => fieldValue(el) === value).map(([el]) => el);
-        finish(stable);
+        finish(stable, history.keepStep);
         const newBatch = stable.length > 0 || !undo.tracked;
         if (newBatch) {
           appendAutomatic = false;
           report.clear();
         }
         report.explicit(page, result, pendingChoices, !confirmed);
-        const inlineRows = inlineSuggestions(page, grants, policies, contexts);
+        const inlineRows = history.contexts.get(page)!.suggestions;
         const reportPage = page.targets.size ? page : mapFields(plan, [], [], location.origin, page.profileId);
+        recordBatch(reportPage, stable, false);
+        if (history.tracking || report.size) updateCheck(reportPage);
         updateRecommendations(reportPage, inlineRows, grants);
         toolbar?.setReport(report.size, newBatch);
         toolbar?.setUndoCount(undo.size);
@@ -745,6 +913,7 @@ export default defineContentScript({
       const representative = target instanceof HTMLInputElement && target.type === 'radio'
         ? radioGroup(target)[0] : target.closest('[role=radiogroup]')?.querySelector('[role=radio]');
       markEdited(representative ?? target);
+      if (e.type === 'change' && checkCaption) updateCheck();
       // A save prompt alone must not opt a new form into draft storage.
       if (!mounted || !autoDraft || promptOnly || programmaticFill) return;
       clearTimeout(autoDraftTimer);
@@ -760,6 +929,8 @@ export default defineContentScript({
     };
 
     function markEdited(target: Element) {
+      manualChanges.add(target);
+      history.edited(target);
       if (opened?.row.element === target) opened = undefined;
       undo.forget(target);
       if (report.setStatus(target, 'edited')) toolbar?.setReport(report.size);
@@ -771,20 +942,27 @@ export default defineContentScript({
       }
       target.removeAttribute('data-formpilot-restored');
       feedback.edit(target);
+      clearTimeout(checkTimer);
+      if (checkCaption) checkTimer = setTimeout(() => updateCheck(), 140);
       clearTimeout(editTimer);
       editTimer = setTimeout(() => void refreshEdits().catch(() => {}), 350);
     }
     const onWidgetChoice = (e: Event) => {
-      if (!e.isTrusted || hidden || currentOverride === 'never' || !undo.tracked || !(e.target instanceof Element)) return;
+      if (!e.isTrusted || hidden || currentOverride === 'never' || !(e.target instanceof Element)) return;
       if (e instanceof KeyboardEvent && !['Enter', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Delete', 'Backspace'].includes(e.key)) return;
-      const el = undo.interaction(e.target, e instanceof KeyboardEvent);
+      const el = undo.interaction(e.target, e instanceof KeyboardEvent) ?? history.interaction(e.target, e instanceof KeyboardEvent);
       if (!el) return;
       // Invalidate immediately, then read the settled selection after the
       // website's handler. Some ARIA widgets never dispatch input/change.
+      manualChanges.add(el);
+      history.edited(el);
       undo.forget(el);
       const url = location.href;
       setTimeout(() => {
-        if (el.isConnected && location.href === url && report.owns(el) && !hidden) markEdited(el);
+        if (el.isConnected && location.href === url && !hidden) {
+          if (report.owns(el)) markEdited(el);
+          else if (checkCaption) updateCheck();
+        }
       }, 0);
     };
     document.addEventListener('click', onWidgetChoice, true);
@@ -823,6 +1001,8 @@ export default defineContentScript({
         onDeleteDraft: deleteCurrentDraft,
         onRemember: reviewEdits,
         onChoose: reviewChoices,
+        onCheck: () => void openCheck(),
+        onPrevious: restorePrevious,
         onUndoFill: undoFill,
         onRetry: reviewRetry,
         getGroups: () => report.groups(t, el => undo.canUndo(el), el => undo.has(el)),
@@ -855,7 +1035,9 @@ export default defineContentScript({
         return;
       }
       toolbar = newToolbar;
+      toolbar.setProgress(checkCaption);
       toolbar.setChoices(pendingChoices.length);
+      updatePrevious();
       toolbar.setUndoCount(undo.size);
       toolbar.setReport(report.size);
       if (pageDirty) toolbar.setDirty(true, editCount);
@@ -935,7 +1117,7 @@ export default defineContentScript({
       const { page, url, resume, policies, grants, contexts } = await planPage(false);
       if (profileId !== page.profileId || url !== location.href || !allowed() || document.hidden) return;
       const rows = suggestAnswers(page, grants, blocked, policies, contexts);
-      const inlineRows = inlineSuggestions(page, grants, policies, contexts);
+      const inlineRows = history.contexts.get(page)!.suggestions;
       return { profileId, url, page, profile: resume?.meta.name || '', rows, inlineRows, grants };
     }
 
@@ -947,18 +1129,77 @@ export default defineContentScript({
         return false;
       });
       if (filled.length) {
-        finish(filled.map(row => row.element), appendAutomatic);
+        finish(filled.map(row => row.element), appendAutomatic || history.keepStep);
         appendAutomatic = true;
         toolbar?.setUndoCount(undo.size);
       }
       return filled;
     }
 
+    async function restorePrevious() {
+      if (manualDialog || hidden || currentOverride === 'never') return;
+      const controller = manualDialog = new AbortController();
+      const url = location.href;
+      const active = () => !controller.signal.aborted && !hidden && !document.hidden && location.href === url && !history.changedStep;
+      discardReview();
+      try {
+        const selected = await reviewPrevious(async () => {
+          const { page } = await planPage(true);
+          return active() ? history.review(page) : [];
+        }, locale, t, controller.signal);
+        if (!selected || !active()) return;
+        const { page } = await planPage(true);
+        if (!active()) return;
+        const fresh = history.review(page);
+        const reviewed = new Map<Element, PreviousField>();
+        const unsafe = new Set<Element>();
+        const details = selected.flatMap(({ row, detail }) => {
+          const next = fresh.find(item => item.original === row.original);
+          const option = next?.options.find(item => item.field.element === detail.element);
+          const prior = row.options.find(item => item.detail === detail)?.field;
+          const live = option?.field;
+          if (!next || !option?.detail?.retryable || (row.confident && !next.confident) ||
+              !prior || !live || prior.context !== live.context || prior.anchor !== live.anchor ||
+              prior.label !== live.label || prior.field !== live.field) {
+            unsafe.add(detail.element);
+            return [];
+          }
+          reviewed.set(detail.element, next);
+          return [detail];
+        });
+        const restored = await undo.retry(details, unsafe, active);
+        if (!active()) return;
+        history.restored(restored, reviewed);
+        toolbar?.setUndoCount(undo.size);
+        const statuses = new Map<Element, 'undone' | 'unsafe'>();
+        for (const el of restored) {
+          feedback.forget(el);
+          blocked.add(el);
+          statuses.set(el, 'undone');
+        }
+        for (const el of unsafe) {
+          const item = reviewed.get(el);
+          if (item && undo.has(el)) {
+            history.retain(item.original, el);
+            statuses.set(el, 'unsafe');
+          }
+        }
+        report.record(page, statuses, false);
+        updateCheck(page);
+        toolbar?.setReport(report.size);
+        updatePrevious();
+        return unsafe.size ? t('inline.undoPartial', { n: restored.length, skipped: unsafe.size }) :
+          t('inline.undone', { n: restored.length });
+      } finally {
+        manualDialog = undefined;
+      }
+    }
+
     async function undoFill(elements?: Element[], recovery?: ResultGroup[]) {
       if (manualDialog || hidden || currentOverride === 'never') return;
       const controller = manualDialog = new AbortController();
       const url = location.href;
-      const active = () => !controller.signal.aborted && !hidden && !document.hidden && url === location.href;
+      const active = () => !controller.signal.aborted && !hidden && !document.hidden && url === location.href && !history.changedStep;
       discardReview();
       try {
         if (!elements && !recovery) {
@@ -970,6 +1211,8 @@ export default defineContentScript({
         if (recovery && (!reviewed || !active())) return;
         const restored = reviewed ? await undo.retry(reviewed, unsafe, active) : await undo.undo(elements, unsafe, active);
         if (controller.signal.aborted || url !== location.href) return;
+        history.restored(restored);
+        updatePrevious();
         if (!elements && !recovery) appendAutomatic = false;
         for (const el of unsafe) {
           blocked.add(el);
@@ -989,6 +1232,7 @@ export default defineContentScript({
         popupResult = null;
         toolbar?.setUndoCount(undo.size);
         toolbar?.setReport(report.size);
+        updateCheck();
         if (unsafe.size) return t('inline.undoPartial', { n: restored.length, skipped: unsafe.size });
         return restored.length ? t('inline.undone', { n: restored.length }) : t('inline.unchanged');
       } finally {
@@ -1081,6 +1325,7 @@ export default defineContentScript({
         const { filled, failed, skipped } = await retrySelected(choice.edits, fresh.rows, blocked,
           () => !unavailable() && revision === matchRevision && location.href === fresh.url);
         finish(filled.map(row => row.element), true);
+        recordBatch(fresh.page, filled.map(row => row.element), true);
         const chosen: Suggestion[] = [];
         for (const row of filled) {
           const candidate = fresh.rows.find(item => item.element === row.element);
@@ -1091,6 +1336,7 @@ export default defineContentScript({
           report.setStatus(row.element, 'filled');
         }
         for (const el of failed) report.setStatus(el, 'failed');
+        updateCheck(fresh.page);
         pendingChoices = pendingChoices.filter(el => el.isConnected && !blocked.has(el) && !fieldValue(el));
         toolbar?.setChoices(pendingChoices.length);
         toolbar?.setUndoCount(undo.size);
@@ -1140,10 +1386,13 @@ export default defineContentScript({
         const finish = undo.snapshot(chosen.map(row => row.element));
         const filled = await fillReviewed(chosen, blocked, failed,
           () => !controller.signal.aborted && revision === matchRevision && fresh.url === location.href && !document.hidden);
-        finish(filled.filter(row => fieldValue(row.element) === row.value).map(row => row.element), true);
+        const stable = filled.filter(row => fieldValue(row.element) === row.value).map(row => row.element);
+        finish(stable, true);
+        recordBatch(fresh.page, stable, true);
         toolbar?.setUndoCount(undo.size);
         for (const row of filled) report.setStatus(row.element, 'filled');
         for (const el of failed) report.setStatus(el, 'failed');
+        updateCheck(fresh.page);
         updateRecommendations(fresh.page, fresh.inlineRows, fresh.grants);
         toolbar?.setReport(report.size);
         for (const row of filled) feedback.record(fresh.profileId, row.element, row.target,
@@ -1170,7 +1419,38 @@ export default defineContentScript({
     async function fillConfirmed() {
       if (automaticRunning || programmaticFill) return;
       automaticRunning = true;
-      try { await runAutomatic(); } finally { automaticRunning = false; }
+      try {
+        if (hidden || currentOverride === 'never' || manualDialog || document.hidden) return;
+        const url = location.href;
+        if (history.changedStep) resetManual();
+        const profileId = await getActiveResumeId();
+        await history.load(profileId);
+        if (history.changedStep || url !== location.href) return;
+        if ((history.needsScan || history.tracking) && !hidden && !manualDialog) {
+          const { page } = await planPage(true);
+          if (page.profileId !== profileId || history.changedStep || url !== location.href || hidden || manualDialog) return;
+          history.scan(page);
+          const steps = updateCheck(page);
+          if (history.queued.length) {
+            const active = () => !manualDialog && !programmaticFill && location.href === url && !history.changedStep;
+            const outcome = await applyQueued(page, steps, active);
+            if (!active()) return;
+            if (!mounted) promptOnly = true;
+            await ensureMounted();
+            toolbar?.notify(outcome);
+          }
+          const focus = history.takeFocus();
+          if (focus) locateField(focus);
+          if (history.reviewRows.length || (checkCaption && canPrompt())) {
+            if (!mounted) promptOnly = true;
+            await ensureMounted();
+          }
+          toolbar?.setUndoCount(undo.size);
+          toolbar?.setReport(report.size);
+          updatePrevious();
+        }
+        await runAutomatic();
+      } finally { automaticRunning = false; }
     }
 
     async function runAutomatic() {
@@ -1190,9 +1470,11 @@ export default defineContentScript({
         !document.hidden && current.url === location.href;
       const filled = await fillBatch(rows.filter(row => row.automatic), failed, allowed);
       if (!allowed()) return;
+      recordBatch(current.page, filled.map(row => row.element), !newBatch || !!history.pending.length);
       if (rows.length || appendAutomatic) {
         if (newBatch && filled.length) report.clear();
         report.automatic(current.page, rows, filled.map(row => row.element), failed);
+        updateCheck(current.page);
         updateRecommendations(current.page, current.inlineRows, current.grants);
         toolbar?.setReport(report.size, newBatch && !!filled.length);
       }
@@ -1209,7 +1491,22 @@ export default defineContentScript({
       if (edits.size && !manualDialog) void refreshEdits().catch(() => {});
       void fillConfirmed().catch(() => {});
     };
-    const stopAutomatic = observeFormChanges(ctx, triggerAutomatic, () => resetManual());
+    const onStepClick = (event: MouseEvent) => {
+      if (!event.isTrusted || !(event.target instanceof Element) || !stepControl(event.target)) return;
+      updateCheck();
+      history.persist(true);
+    };
+    const beforeLeaving = () => { if (checkCaption) updateCheck(); };
+    const onReturn = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      resumeDocument();
+      resetManual();
+      triggerAutomatic();
+    };
+    document.addEventListener('click', onStepClick, true);
+    window.addEventListener('pagehide', beforeLeaving);
+    window.addEventListener('pageshow', onReturn);
+    const stopAutomatic = observeFormChanges(ctx, triggerAutomatic, () => resetManual(), { steps: true });
     const startAutomatic = setTimeout(triggerAutomatic, 400);
     document.addEventListener('visibilitychange', triggerAutomatic);
 
@@ -1367,6 +1664,9 @@ export default defineContentScript({
       resetManual();
       stopAutomatic();
       clearTimeout(startAutomatic);
+      document.removeEventListener('click', onStepClick, true);
+      window.removeEventListener('pagehide', beforeLeaving);
+      window.removeEventListener('pageshow', onReturn);
       document.removeEventListener('visibilitychange', triggerAutomatic);
       discardReview();
       clearTimeout(autoDraftTimer);
@@ -1423,7 +1723,7 @@ function observeFormChanges(
   _ctx: InstanceType<typeof ContentScriptContext>,
   onFormChange: () => void,
   onUrlChange?: (newUrl: string) => void,
-  opts?: { maxFormChangeFires?: number },
+  opts?: { maxFormChangeFires?: number; steps?: boolean },
 ): () => void {
   let lastUrl = window.location.href;
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1448,14 +1748,17 @@ function observeFormChanges(
   const mutationObserver = new MutationObserver((mutations) => {
     checkUrlChange();
     if (fires >= maxFires) return;
-    const hasNewFormElements = mutations.some((m) =>
-      Array.from(m.addedNodes).some(
+    const formChanged = mutations.some((m) =>
+      (opts?.steps && m.target instanceof Element && (m.type === 'attributes'
+        ? m.attributeName !== 'class' || m.target.matches('[data-step],form,fieldset,[role=tabpanel]')
+        : m.target.matches('[aria-current=step],legend,h1,h2,[role=heading]'))) ||
+      [...m.addedNodes, ...m.removedNodes].some(
         (node) =>
           node instanceof HTMLElement &&
           (node.querySelector(FORM_SELECTOR) || node.matches?.(FORM_SELECTOR)),
       ),
     );
-    if (hasNewFormElements) {
+    if (formChanged) {
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         fires += 1;
@@ -1465,7 +1768,9 @@ function observeFormChanges(
   });
 
   if (document.body) {
-    mutationObserver.observe(document.body, { childList: true, subtree: true });
+    mutationObserver.observe(document.body, { childList: true, subtree: true,
+      ...(opts?.steps && { attributeFilter: ['aria-current', 'data-current-step', 'data-step', 'hidden', 'aria-hidden', 'class'] }),
+    });
   }
 
   window.addEventListener('popstate', checkUrlChange);

@@ -50,6 +50,10 @@ export class FormResults {
     return el.isConnected && this.rows.get(el)?.form === owner(el);
   }
 
+  status(el: Element) {
+    return this.owns(el) ? this.rows.get(el)?.status : undefined;
+  }
+
   setStatus(el: Element, status: Status) {
     const row = this.rows.get(el);
     if (!row || row.status === status) return false;
