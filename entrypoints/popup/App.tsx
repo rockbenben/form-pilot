@@ -16,7 +16,9 @@ import { groupReview, type FillSummary } from '@/lib/ui/fill-review';
 import { STATUS_COLORS } from '@/lib/ui/field-status';
 import { outcomeFrom, type Outcome } from '@/lib/ui/message-outcome';
 import { sectionForResumePath } from '@/lib/ui/resume-section';
-import { importBackupFile, importErrorKey } from '@/lib/import/import-file';
+import { listFormEntries } from '@/lib/storage/candidate-store';
+import { openDocumentReview } from '@/lib/import/document-transfer';
+import { fileKind, importBackupFile, importErrorKey } from '@/lib/import/import-file';
 import DropImportZone from '@/components/popup/DropImportZone';
 import {
   STATUS_ICON,
@@ -27,7 +29,9 @@ import {
   GlobeIcon,
   LocateIcon,
   SettingsIcon,
+  SlidersIcon,
   UndoIcon,
+  UploadIcon,
 } from '@/lib/ui/icons';
 
 function openDashboard(hash?: string) {
@@ -66,6 +70,7 @@ function Popup() {
   const { t } = useI18n();
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [activeResume, setActiveResume] = useState<Resume | null>();
+  const [hasAnswers, setHasAnswers] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [filling, setFilling] = useState(false);
   const [fillResult, setFillResult] = useState<FillSummary | null>(null);
@@ -73,6 +78,7 @@ function Popup() {
   const [saving, setSaving] = useState<'smart' | 'writeback' | null>(null);
   const [saveOutcome, setSaveOutcome] = useState<SaveFeedback | null>(null);
   const [disabledDomain, setDisabledDomain] = useState<string | null>(null);
+  const [hasInputs, setHasInputs] = useState(false);
   const [fieldCount, setFieldCount] = useState(0);
   const [filledCount, setFilledCount] = useState(0);
   const [draftCount, setDraftCount] = useState(0);
@@ -89,10 +95,12 @@ function Popup() {
 
   useEffect(() => {
     async function init() {
-      const [all, resolved] = await Promise.all([
+      const [all, resolved, answers] = await Promise.all([
         listResumes(),
         resolveActiveResume(),
+        listFormEntries(),
       ]);
+      setHasAnswers(Object.keys(answers).length > 0);
       setResumes(all);
       setActiveResume(resolved);
 
@@ -114,6 +122,7 @@ function Popup() {
         if (vis?.ok && vis.data) {
           setPageState('connected');
           setVisChecked(true);
+          setHasInputs(Boolean(vis.data.hasInputs));
           if (typeof vis.data.fieldCount === 'number') setFieldCount(vis.data.fieldCount);
           if (typeof vis.data.filledCount === 'number') setFilledCount(vis.data.filledCount);
           if (vis.data.hasDraft && typeof vis.data.draftCount === 'number') {
@@ -198,6 +207,10 @@ function Popup() {
     setImporting(true);
     setImportError('');
     try {
+      if (fileKind(file) === 'document') {
+        await openDocumentReview(file);
+        return;
+      }
       await importBackupFile(file);
       const [all, resolved] = await Promise.all([listResumes(), resolveActiveResume()]);
       setResumes(all);
@@ -279,6 +292,7 @@ function Popup() {
       if (outcome && outcome.kind === 'error') {
         setSaveOutcome({ ...outcome, retry: handleRemember });
       } else if (outcome) {
+        setHasAnswers(true);
         setPageDirty(false);
         setSaveOutcome({ ...outcome, canSyncProfile: Boolean(res?.canSyncProfile && activeResume) });
       }
@@ -354,8 +368,9 @@ function Popup() {
   if (activeResume === undefined) return null;
 
   const stats = activeResume ? countFields(activeResume) : null;
-  const isEmpty = !stats || stats.filled === 0;
-  const canSyncFromPage = pageState === 'connected' && fieldCount > 0 && filledCount > 0;
+  const isEmpty = !stats?.filled && !hasAnswers && !draftCount;
+  const canRemember = pageState === 'connected' && filledCount > 0;
+  const canSyncFromPage = canRemember && fieldCount > 0;
   const primaryAction = 'fp-focus w-full min-h-11 px-4 py-2 rounded-xl text-sm font-semibold transition-colors bg-primary hover:bg-primary-hover text-on-primary shadow-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-70 disabled:cursor-wait';
   const attention = fillResult ? fillResult.uncertain + fillResult.empty : 0;
   const resultTotal = fillResult ? fillResult.filled + fillResult.uncertain + fillResult.empty : 0;
@@ -400,6 +415,17 @@ function Popup() {
             </span>
           )}
 
+          {!isEmpty && (
+            <button
+              type="button"
+              onClick={() => openDashboard('import')}
+              aria-label={t('dashboard.import')}
+              title={t('dashboard.import')}
+              className="fp-focus ms-auto size-7 rounded-full inline-flex items-center justify-center text-ink2 hover:bg-fill shrink-0"
+            >
+              <UploadIcon size={16} />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => openDashboard('settings')}
@@ -418,27 +444,48 @@ function Popup() {
                 <h1 className="text-base font-semibold">{t('dashboard.onboarding.title')}</h1>
                 <p className="mt-1 text-xs leading-relaxed text-ink2">{t('popup.hint.firstTime')}</p>
               </div>
+              {canRemember && (
+                <button
+                  type="button"
+                  onClick={handleRemember}
+                  title={t('popup.remember.hint')}
+                  disabled={profileBusy}
+                  className={primaryAction}
+                >
+                  <BookmarkIcon size={15} />
+                  <span>{saving === 'smart' ? t('status.saving') : t('popup.save.memory')}</span>
+                  <span className="rounded-md bg-on-primary/20 px-1.5 text-xs tabular-nums">{filledCount}</span>
+                </button>
+              )}
               {canSyncFromPage && (
                 <button
                   type="button"
                   onClick={handleSyncFromPage}
                   disabled={profileBusy}
-                  className={primaryAction}
+                  className="fp-focus text-xs font-medium text-link hover:underline"
                 >
-                  <BookmarkIcon size={15} />
-                  <span>{saving === 'writeback' ? t('status.saving') : t('popup.syncFromPage')}</span>
+                  {saving === 'writeback' ? t('status.saving') : t('popup.syncFromPage')}
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => openDashboard('basic')}
                 disabled={profileBusy}
-                className={canSyncFromPage
+                className={canRemember
                   ? 'fp-focus w-full py-2 rounded-lg text-xs font-semibold text-link hover:bg-tint transition-colors inline-flex items-center justify-center gap-1.5 disabled:opacity-70 disabled:cursor-wait'
                   : primaryAction}
               >
                 <EditIcon size={15} />
                 <span>{t('popup.manualEntry')}</span>
+              </button>
+              <button
+                type="button"
+                className="fp-focus flex items-center justify-center gap-1.5 text-xs font-medium text-link hover:underline py-1"
+                disabled={profileBusy}
+                onClick={() => openDashboard('custom')}
+              >
+                <SlidersIcon size={14} />
+                {t('custom.title')}
               </button>
               <DropImportZone
                 variant="compact"
@@ -588,7 +635,7 @@ function Popup() {
                     <BoltIcon size={15} />
                     {filling ? t('popup.filling') : t('popup.fill')}
                   </button>
-                  {visChecked && fieldCount === 0 && (
+                  {visChecked && !saveOutcome && fieldCount === 0 && (!hasInputs || filledCount > 0) && (
                     <p className="mt-2 text-xs text-ink2 leading-relaxed">
                       {filledCount > 0
                         ? t('popup.state.canRemember', { n: filledCount })

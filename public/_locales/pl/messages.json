@@ -4,7 +4,7 @@
     "description": "Nazwa rozszerzenia, widoczna na stronie chrome://extensions i w Chrome Web Store."
   },
   "extensionDescription": {
-    "message": "Wypełnij CV jednym kliknięciem. Zapamiętuje Twoje odpowiedzi i uzupełnia je w kolejnym formularzu. Każdy ATS; dane lokalnie.",
+    "message": "Wypełniaj formularze jednym kliknięciem, korzystaj z zapisanych odpowiedzi i importuj CV PDF lub Word. Dane zostają na urządzeniu.",
     "description": "Opis rozszerzenia, widoczny na stronie chrome://extensions i w Chrome Web Store."
   },
   "commandToggleToolbar": {

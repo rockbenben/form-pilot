@@ -4,7 +4,7 @@
     "description": "Nome dell'estensione, mostrato in chrome://extensions e nel Chrome Web Store."
   },
   "extensionDescription": {
-    "message": "Compila il curriculum con un clic. Ricorda le tue risposte e le reinserisce nel modulo successivo. Qualsiasi ATS; dati in locale.",
+    "message": "Compila moduli con un clic, riutilizza le risposte e importa CV in PDF o Word. I dati restano sul dispositivo.",
     "description": "Descrizione dell'estensione, mostrata in chrome://extensions e nel Chrome Web Store."
   },
   "commandToggleToolbar": {

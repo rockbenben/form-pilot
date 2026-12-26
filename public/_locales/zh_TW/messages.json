@@ -4,7 +4,7 @@
     "description": "擴充功能名稱，顯示在 chrome://extensions 和 Chrome Web Store。"
   },
   "extensionDescription": {
-    "message": "一鍵自動填寫履歷，答過的問題跨站自動複填。支援常見 ATS 表單，資料只存在本機瀏覽器，不上雲、不聯網。",
+    "message": "一鍵填寫表單，在不同網站重複使用已儲存的答案，支援匯入 PDF 或 Word 履歷。資料保存在本機。",
     "description": "擴充功能說明，顯示在 chrome://extensions 和 Chrome Web Store。"
   },
   "commandToggleToolbar": {

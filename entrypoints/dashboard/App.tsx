@@ -6,6 +6,7 @@ import {
   createResume,
   deleteResume,
   exportResume,
+  importResume,
   getActiveResumeId,
   KEY_ACTIVE_RESUME_ID,
   listResumes,
@@ -18,6 +19,7 @@ import { coalescePendingPatch } from './coalesce-patch';
 import { mergeResumePatch } from '@/lib/storage/merge-resume-patch';
 import ResumeSelector from '@/components/popup/ResumeSelector';
 import ImportDialog from '@/components/popup/ImportDialog';
+import { receiveDocument, TRANSFER_PREFIX } from '@/lib/import/document-transfer';
 import { importBackupFile, importErrorKey } from '@/lib/import/import-file';
 import SectionErrorBoundary from '@/components/popup/SectionErrorBoundary';
 import { I18nProvider, useI18n } from '@/lib/i18n';
@@ -46,7 +48,12 @@ function Dashboard() {
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [tab, setTab] = useState<TopTab>('profile');
-  const [importOpen, setImportOpen] = useState(false);
+  const [incoming] = useState(() => window.location.hash.startsWith(TRANSFER_PREFIX)
+    ? window.location.hash.slice(TRANSFER_PREFIX.length) : '');
+  const [startedWithImport] = useState(() => Boolean(incoming) || window.location.hash === '#import');
+  const [importOpen, setImportOpen] = useState(startedWithImport);
+  const [importFile, setImportFile] = useState<File>();
+  const [empty, setEmpty] = useState(false);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [importNonce, setImportNonce] = useState(0);
@@ -109,6 +116,12 @@ function Dashboard() {
   }, [flushPendingSave]);
 
   const activeResume = resumes.find((r) => r.meta.id === activeId) ?? null;
+
+  useEffect(() => {
+    if (!incoming) return;
+    window.history.replaceState(null, '', '#profile');
+    return receiveDocument(incoming, setImportFile);
+  }, [incoming]);
 
   useEffect(() => {
     function onHashChange() {
@@ -184,7 +197,9 @@ function Dashboard() {
       ]);
 
       if (revision !== loadRevisionRef.current) return;
-      if (all.length === 0) {
+      if (all.length === 0 && startedWithImport) {
+        setEmpty(true);
+      } else if (all.length === 0) {
         const created = await createResume(t('resume.default'));
         if (revision !== loadRevisionRef.current) return;
         setResumes([created]);
@@ -221,7 +236,7 @@ function Dashboard() {
 
   const handleCreateResume = useCallback(async () => {
     if (!await saveBeforeSwitch()) return;
-    const name = `${t('resume.default')} ${resumes.length + 1}`;
+    const name = resumes.length ? `${t('resume.default')} ${resumes.length + 1}` : t('resume.default');
     const created = await createResume(name);
     setResumes((prev) => [...prev, created]);
     setActiveId(created.meta.id);
@@ -285,15 +300,23 @@ function Dashboard() {
     }
   }, [activeId, resumes, flushPendingSave]);
 
-  async function handleImport(file: File): Promise<string | null> {
+  async function handleImport(source: File | Resume): Promise<string | null> {
     if (!await saveBeforeSwitch()) return t('status.saveFailed');
     try {
-      await importBackupFile(file);
+      if (source instanceof File) {
+        await importBackupFile(source);
+      } else {
+        await importResume(JSON.stringify({
+          ...source,
+          meta: { ...source.meta, name: source.meta.name.trim() },
+        }));
+      }
     } catch (err) {
-      return t(importErrorKey(err));
+      return source instanceof File ? t(importErrorKey(err)) : t('status.saveFailed');
     }
     await syncResumes();
     setImportNonce((n) => n + 1);
+    selectTab('profile');
     return null;
   }
 
@@ -401,7 +424,11 @@ function Dashboard() {
                 <SavedPagesSection />
               ) : !activeResume ? (
                 <div className="fp-card p-8 flex items-center justify-center text-ink2 text-sm">
-                  {loadFailed ? (
+                  {empty ? (
+                    <button type="button" onClick={handleCreateResume} className="fp-focus text-link font-semibold">
+                      {t('popup.manualEntry')}
+                    </button>
+                  ) : loadFailed ? (
                     <button
                       type="button"
                       className="fp-focus text-danger inline-flex gap-2"
@@ -420,7 +447,10 @@ function Dashboard() {
                   onUpdate={handleUpdate}
                   flushPendingSave={flushPendingSave}
                   refreshFromStorage={syncResumes}
-                  onImport={handleImport}
+                  onImport={(file) => {
+                    setImportFile(file);
+                    setImportOpen(true);
+                  }}
                   saveIndicator={saveIndicator}
                 />
               )}
@@ -430,7 +460,11 @@ function Dashboard() {
 
         {importOpen && (
           <ImportDialog
-            onClose={() => setImportOpen(false)}
+            initialFile={importFile}
+            onClose={() => {
+              setImportOpen(false);
+              setImportFile(undefined);
+            }}
             onImport={handleImport}
           />
         )}

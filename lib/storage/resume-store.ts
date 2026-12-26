@@ -468,14 +468,9 @@ export async function importResume(json: string): Promise<Resume> {
   const existingIds = new Set(resumes.map((r) => r.meta.id));
   const { resume } = buildImportedResume(raw, existingIds);
   resumes.push(resume);
-  await writeAll(resumes);
-
-  // Importing is an act of intent: the whole point is to start using the
-  // profile you just brought in. It used to land in the list without becoming
-  // active, so the Dashboard stayed on the old profile and the import looked
-  // like it had done nothing — the new data was there, just not on screen.
-  // Done here rather than in the dialog so the JSON and résumé paths, and any
-  // future caller, all behave the same way.
-  await setActiveResumeId(resume.meta.id);
+  await chrome.storage.local.set({
+    [KEY_RESUMES]: resumes,
+    [KEY_ACTIVE_RESUME_ID]: resume.meta.id,
+  });
   return resume;
 }

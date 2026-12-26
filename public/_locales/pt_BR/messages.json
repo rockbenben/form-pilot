@@ -4,7 +4,7 @@
     "description": "Nome da extensão, exibido em chrome://extensions e na Chrome Web Store."
   },
   "extensionDescription": {
-    "message": "Preencha seu currículo com um clique. Lembra suas respostas e as repete no próximo formulário. Qualquer ATS; dados locais.",
+    "message": "Preencha formulários em um clique, reutilize respostas e importe currículos em PDF ou Word. Os dados ficam no dispositivo.",
     "description": "Descrição da extensão, exibida em chrome://extensions e na Chrome Web Store."
   },
   "commandToggleToolbar": {

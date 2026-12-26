@@ -4,7 +4,7 @@
     "description": "Nama ekstensi, ditampilkan di chrome://extensions dan Chrome Web Store."
   },
   "extensionDescription": {
-    "message": "Isi otomatis resume sekali klik. Jawaban Anda diingat dan diisi ulang di lamaran berikutnya. Mendukung ATS umum, data tetap lokal.",
+    "message": "Isi formulir sekali klik, gunakan kembali jawaban, dan impor CV PDF atau Word. Data tetap di perangkat Anda.",
     "description": "Deskripsi ekstensi, ditampilkan di chrome://extensions dan Chrome Web Store."
   },
   "commandToggleToolbar": {

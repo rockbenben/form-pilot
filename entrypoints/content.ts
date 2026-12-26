@@ -660,6 +660,7 @@ export default defineContentScript({
               data: {
                 reason: g.reason,
                 fieldCount: g.fieldCount,
+                hasInputs: countFormElements() > 0,
                 filledCount,
                 hasDraft: g.hasDraft,
                 draftCount: g.draftCount,

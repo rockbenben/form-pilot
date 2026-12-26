@@ -27,11 +27,12 @@ describe('translation dictionaries', () => {
     expect(enKeys.length).toBeGreaterThan(200);
   });
 
-  it.each(LOCALES)('$code only offers supported backup formats during setup', ({ code }) => {
+  it.each(LOCALES)('$code offers both document import and backup restore during setup', ({ code }) => {
     const dict = readDict(code);
     for (const key of ['popup.dropHint', 'dashboard.import.hint', 'import.error.format']) {
       expect(dict[key], key).toMatch(/JSON/i);
-      expect(dict[key], key).not.toMatch(/PDF|Word|DOCX/i);
+      expect(dict[key], key).toMatch(/PDF/i);
+      expect(dict[key], key).toMatch(/Word/i);
     }
   });
 

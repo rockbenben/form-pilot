@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig } from 'wxt';
 
 /**
@@ -18,6 +20,20 @@ const outDirOverride = process.env.FORMPILOT_OUT_DIR;
 export default defineConfig({
   ...(outDirOverride ? { outDir: outDirOverride } : {}),
   modules: ['@wxt-dev/module-react'],
+  hooks: {
+    'build:publicAssets'(_, files) {
+      const pdf = resolve('node_modules/pdfjs-dist');
+      const assets = [
+        'build/pdf.worker.min.mjs', 'LICENSE',
+        ...['cmaps', 'standard_fonts'].flatMap((dir) =>
+          readdirSync(resolve(pdf, dir)).map((name) => dir + '/' + name),
+        ),
+      ];
+      for (const asset of assets) {
+        files.push({ absoluteSrc: resolve(pdf, asset), relativeDest: 'pdfjs/' + asset });
+      }
+    },
+  },
   manifest: {
     name: '__MSG_extensionName__',
     description: '__MSG_extensionDescription__',

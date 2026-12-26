@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { CloseIcon } from '@/lib/ui/icons';
 
 export default function Dialog({
-  title, body, children, footer, onClose, dismissLabel, width = 'w-80',
+  title, body, children, footer, onClose, dismissLabel, width = 'w-80', dismissOnBackdrop = true,
 }: {
   title: string;
   body?: React.ReactNode;
@@ -12,20 +12,27 @@ export default function Dialog({
   onClose: () => void;
   /** Shows a header close button; pass the localized close label. */
   dismissLabel?: string;
+  dismissOnBackdrop?: boolean;
   width?: string;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   const titleId = useRef(`dialog-${Math.random().toString(36).slice(2, 8)}`).current;
 
   useEffect(() => {
     const panel = panelRef.current;
     const previous = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     panel?.querySelector<HTMLElement>('button')?.focus();
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
+      if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); closeRef.current(); return; }
       if (e.key !== 'Tab' || !panel) return;
-      const items = [...panel.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')];
+      const items = [...panel.querySelectorAll<HTMLElement>(
+        'button:enabled, [href], input:enabled, select:enabled, textarea:enabled, summary, [tabindex]:not([tabindex="-1"])',
+      )].filter((el) => el.getClientRects().length);
       if (!items.length) return;
       const first = items[0];
       const last = items[items.length - 1];
@@ -35,23 +42,24 @@ export default function Dialog({
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = overflow;
       previous?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px] p-4"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onMouseDown={(e) => { if (dismissOnBackdrop && e.target === e.currentTarget) onClose(); }}
     >
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`${width} max-w-full rounded-xl border border-line bg-canvas shadow-2xl overflow-hidden`}
+        className={`${width} max-w-full max-h-[calc(100dvh-2rem)] flex flex-col rounded-xl border border-line bg-canvas shadow-2xl overflow-hidden`}
       >
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-line">
+        <div className="flex shrink-0 items-center justify-between gap-3 px-5 py-3.5 border-b border-line">
           <h2 id={titleId} className="text-sm font-semibold text-ink">{title}</h2>
           {dismissLabel ? (
             <button
@@ -66,7 +74,7 @@ export default function Dialog({
 
         {children ?? (body ? <div className="px-5 py-4 space-y-2 text-xs leading-relaxed text-ink">{body}</div> : null)}
 
-        {footer ? <div className="px-5 py-3.5 flex justify-end gap-2 border-t border-line bg-sunken/60">{footer}</div> : null}
+        {footer ? <div className="px-5 py-3.5 flex shrink-0 justify-end gap-2 border-t border-line bg-sunken/60">{footer}</div> : null}
       </div>
     </div>
   );

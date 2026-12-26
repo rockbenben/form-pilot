@@ -4,7 +4,7 @@
     "description": "Tên tiện ích, hiển thị trong chrome://extensions và Chrome Web Store."
   },
   "extensionDescription": {
-    "message": "Tự động điền hồ sơ một cú nhấp. Ghi nhớ câu trả lời đã nhập và điền lại ở biểu mẫu sau. Hỗ trợ nhiều ATS, dữ liệu lưu cục bộ.",
+    "message": "Điền biểu mẫu bằng một cú nhấp, dùng lại câu trả lời và nhập CV dạng PDF hoặc Word. Dữ liệu nằm trên thiết bị của bạn.",
     "description": "Mô tả tiện ích, hiển thị trong chrome://extensions và Chrome Web Store."
   },
   "commandToggleToolbar": {

@@ -4,7 +4,7 @@
     "description": "Nom de l'extension, affiché dans chrome://extensions et le Chrome Web Store."
   },
   "extensionDescription": {
-    "message": "Remplissez votre CV en un clic. Mémorise vos réponses et les réutilise au formulaire suivant. Tous les ATS ; données locales.",
+    "message": "Remplissez les formulaires en un clic, réutilisez vos réponses et importez un CV PDF ou Word. Vos données restent en local.",
     "description": "Description de l'extension, affichée dans chrome://extensions et le Chrome Web Store."
   },
   "commandToggleToolbar": {

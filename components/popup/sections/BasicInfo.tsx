@@ -82,6 +82,8 @@ export default function BasicInfoSection({
   });
 
   const secondaryValues = [
+    data.jobStatus,
+    data.summary,
     data.nameEn,
     data.gender,
     data.birthday,
@@ -139,23 +141,6 @@ export default function BasicInfoSection({
         />
       </div>
 
-      <FormField
-        label={t('basic.jobStatus')}
-        value={data.jobStatus}
-        onChange={(v) => onChange({ jobStatus: v })}
-        placeholder={t('basic.jobStatus.placeholder')}
-        suggestions={enumSuggestions('basic.jobStatus', locale)}
-      />
-
-      <FormField
-        label={t('basic.summary')}
-        placeholder={t('basic.summary.placeholder')}
-        value={data.summary}
-        onChange={(v) => onChange({ summary: v })}
-        type="textarea"
-        rows={3}
-      />
-
       <div className="mt-4 pt-3.5 border-t border-line">
         <button
           type="button"
@@ -178,6 +163,23 @@ export default function BasicInfoSection({
 
         {showMore && (
           <div className="mt-4 space-y-4">
+            <FormField
+              label={t('basic.jobStatus')}
+              value={data.jobStatus}
+              onChange={(v) => onChange({ jobStatus: v })}
+              placeholder={t('basic.jobStatus.placeholder')}
+              suggestions={enumSuggestions('basic.jobStatus', locale)}
+            />
+
+            <FormField
+              label={t('basic.summary')}
+              placeholder={t('basic.summary.placeholder')}
+              value={data.summary}
+              onChange={(v) => onChange({ summary: v })}
+              type="textarea"
+              rows={3}
+            />
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
               <FormField
                 label={t('basic.nameEn')}

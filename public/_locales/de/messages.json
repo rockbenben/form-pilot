@@ -4,7 +4,7 @@
     "description": "Name der Erweiterung, angezeigt unter chrome://extensions und im Chrome Web Store."
   },
   "extensionDescription": {
-    "message": "Lebenslauf per Klick ausfüllen. Merkt sich Ihre Antworten und füllt sie im nächsten Formular ein. Jede ATS; Daten bleiben lokal.",
+    "message": "Formulare per Klick ausfüllen, Antworten wiederverwenden und PDF- oder Word-Lebensläufe importieren. Daten bleiben lokal.",
     "description": "Beschreibung der Erweiterung, angezeigt unter chrome://extensions und im Chrome Web Store."
   },
   "commandToggleToolbar": {

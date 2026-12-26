@@ -4,7 +4,7 @@
     "description": "Название расширения, отображается в chrome://extensions и Chrome Web Store."
   },
   "extensionDescription": {
-    "message": "Автозаполнение резюме в один клик. Запоминает ответы и подставляет их в следующую анкету. Работает с ATS, данные хранятся локально.",
+    "message": "Заполняйте формы в один клик, используйте ответы повторно и импортируйте резюме в PDF или Word. Данные остаются на устройстве.",
     "description": "Описание расширения, отображается в chrome://extensions и Chrome Web Store."
   },
   "commandToggleToolbar": {

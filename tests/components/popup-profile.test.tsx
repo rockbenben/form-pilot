@@ -320,3 +320,18 @@ it('shows calm info message when clicking Remember on a connected page with noth
   expect(host.querySelector('[role="alert"]')).toBeNull();
   expect(host.querySelector('[role="status"]')?.textContent).toContain('Nothing filled on this page yet');
 });
+
+it('remembers a generic form and offers to fill without creating a profile', async () => {
+  act(() => root.unmount());
+  await deleteResume(firstId);
+  await deleteResume(secondId);
+  sendMessage.mockResolvedValueOnce({ ok: true, data: { fieldCount: 0, filledCount: 2, hasInputs: true } });
+  root = createRoot(host);
+  await act(async () => root.render(<Popup />));
+  expect(button('popup.syncFromPage')).toBeUndefined();
+  sendMessage.mockResolvedValueOnce({ ok: true, msg: 'Remembered 2' });
+  await act(async () => button('popup.save.memory').click());
+  expect(sendMessage).toHaveBeenCalledWith(1, { type: 'TRIGGER_SAVE', save: 'smart' });
+  expect(await listResumes()).toEqual([]);
+  expect(button('popup.fill')).toBeTruthy();
+});

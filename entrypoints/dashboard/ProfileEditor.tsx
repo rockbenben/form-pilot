@@ -24,7 +24,7 @@ interface Props {
   onUpdate: (patch: ResumePatch) => void;
   flushPendingSave: (write?: () => Promise<unknown>) => Promise<void>;
   refreshFromStorage: () => Promise<void>;
-  onImport: (file: File) => Promise<string | null>;
+  onImport: (file: File) => void;
   saveIndicator: React.ReactNode;
 }
 
@@ -77,17 +77,16 @@ export default function ProfileEditor({
   const { t } = useI18n();
   const [showGuide, setShowGuide] = useState(() => countFields(resume).filled === 0);
   const [current, setCurrent] = useState('basic');
-  const [importing, setImporting] = useState(false);
-  const [importError, setImportError] = useState('');
   const [opened, setOpened] = useState(() => {
-    const { projects, skills, jobPreference: job, custom } = resume;
-    const initial = new Set(['basic', 'education', 'work']);
+    const { projects, skills, jobPreference: job } = resume;
+    const initial = new Set(['basic', 'custom']);
+    if (resume.education.length) initial.add('education');
+    if (resume.work.length) initial.add('work');
     if (projects.length) initial.add('projects');
     if (skills.languages.length || skills.tools.length || skills.certificates.length) initial.add('skills');
     if (job.positions.length || job.industries.length || job.salaryRange?.trim() || job.jobType?.trim() || job.availableDate?.trim()) {
       initial.add('jobPreference');
     }
-    if (custom.length) initial.add('custom');
     return initial;
   });
 
@@ -98,22 +97,12 @@ export default function ProfileEditor({
       return;
     }
     const section = document.getElementById(`section-${anchor}`);
-    const target = anchor === 'basic' && showGuide ? document.getElementById('basic-name') : section;
+    const target = anchor === 'custom' ? section?.querySelector('input')
+      : anchor === 'basic' && showGuide ? document.getElementById('basic-name') : section;
     target?.focus({ preventScroll: true });
     section?.scrollIntoView?.({ block: 'start' });
     onNavigate(null);
   }, [anchor, opened, onNavigate, showGuide]);
-
-  async function importFile(file: File) {
-    if (importing) return;
-    setImporting(true);
-    setImportError('');
-    try {
-      setImportError(await onImport(file) ?? '');
-    } finally {
-      setImporting(false);
-    }
-  }
 
   const sections = [
     {
@@ -125,6 +114,10 @@ export default function ProfileEditor({
         flushPendingSave={flushPendingSave}
         refreshFromStorage={refreshFromStorage}
       />,
+    },
+    {
+      id: 'custom', title: t('custom.title'), Icon: SlidersIcon, count: resume.custom.length,
+      body: <CustomFieldsSection data={resume.custom} onChange={(custom) => onUpdate({ custom })} />,
     },
     {
       id: 'education', title: t('education.title'), Icon: GraduationIcon, count: resume.education.length,
@@ -148,10 +141,6 @@ export default function ProfileEditor({
         data={resume.jobPreference}
         onChange={(patch) => onUpdate({ jobPreference: { ...resume.jobPreference, ...patch } })}
       />,
-    },
-    {
-      id: 'custom', title: t('custom.title'), Icon: SlidersIcon, count: resume.custom.length,
-      body: <CustomFieldsSection data={resume.custom} onChange={(custom) => onUpdate({ custom })} />,
     },
   ];
 
@@ -197,7 +186,7 @@ export default function ProfileEditor({
         ))}
       </div>
 
-      <aside className="space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:p-1 lg:-m-1">
+      <aside className="space-y-4 lg:sticky lg:top-[4.75rem] lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:p-1 lg:-m-1">
         <nav aria-label={t('dashboard.sections')} className="fp-card hidden lg:block p-2.5">
           <h2 className="text-sm font-semibold px-3 py-2 mb-1">{t('dashboard.sections')}</h2>
           {sections.map(({ id, title, Icon, count }) => (
@@ -219,11 +208,10 @@ export default function ProfileEditor({
         </nav>
         {showGuide && (
           <DropImportZone
-            loading={importing}
-            title={importing ? t('import.parsing') : t('popup.dropHint')}
+            loading={false}
+            title={t('popup.dropHint')}
             subtitle={t('popup.localOnly')}
-            error={importError}
-            onFile={importFile}
+            onFile={onImport}
           />
         )}
       </aside>

@@ -4,7 +4,7 @@
     "description": "Uzantı adı; chrome://extensions ve Chrome Web Store'da görünür."
   },
   "extensionDescription": {
-    "message": "Tek tıkla özgeçmiş doldurma. Yanıtlarınızı hatırlar, sonraki formda yeniden doldurur. Tüm ATS'lerde çalışır, veriler yerel kalır.",
+    "message": "Formları tek tıkla doldurun, yanıtları tekrar kullanın ve PDF veya Word özgeçmişi içe aktarın. Veriler cihazınızda kalır.",
     "description": "Uzantı açıklaması; chrome://extensions ve Chrome Web Store'da görünür."
   },
   "commandToggleToolbar": {

@@ -90,7 +90,11 @@ function fileExists(absPath) {
  * some fields and none in others.
  */
 function collectManifestRefs(manifest) {
-  const refs = [];
+  const refs = [
+    { path: 'pdfjs/build/pdf.worker.min.mjs', where: 'PDF text extraction' },
+    { path: 'pdfjs/cmaps/Adobe-GB1-UCS2.bcmap', where: 'PDF character maps' },
+    { path: 'pdfjs/standard_fonts/LiberationSans-Regular.ttf', where: 'PDF standard fonts' },
+  ];
   const add = (value, where) => {
     if (typeof value !== 'string' || value.length === 0) return;
     if (value.includes('*')) {

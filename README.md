@@ -5,7 +5,7 @@
 <h1 align="center">FormPilot</h1>
 
 <p align="center">
-  One-click resume autofill for job applications, with your data kept local
+  Fill web forms in one click with details saved on your device
 </p>
 
 <p align="center">
@@ -14,8 +14,7 @@
 </p>
 
 <p align="center">
-  Stop typing the same answers into every job application.<br/>
-  Fill once, remember forever, fill anywhere.
+  Reuse your answers across registrations, surveys and job applications.
 </p>
 
 <p align="center">
@@ -30,15 +29,15 @@
 
 ## The problem
 
-You're applying to 20 jobs this week. Every site asks the same questions: name, phone, email, city, education, work history, gender, nationality, "emergency contact relationship"... You re-type your resume into 20 different portals. Each has a slightly different widget. Every time you catch yourself typing "未婚" (unmarried) for the hundredth time you wonder why the internet is like this.
+An event asks for your phone number. An invoice needs your company name. A job application asks for your email again. Why type the same details on every site?
 
-FormPilot fills it for you.
+FormPilot can remember answers from a form you’ve filled in or use details you add yourself.
 
 ## What it does for you
 
-**One-click fill.** Your profile (name, contact, education, work, job preferences) fills a whole form in one click. Works on Moka, Workday, Greenhouse, BOSS, Beisen, Lagou, Zhaopin, Feishu, and a lot of smaller Chinese recruiters.
+**One-click fill.** Save your contact details and custom answers, then use **Fill This Page** to fill matching fields. For job applications, you can also import education, employment and projects from a PDF or Word resume.
 
-**Remembers every answer you've ever typed.** Type "已婚" once on Site A. The next time any site asks the same question, it's already filled. Works across different sites even when they use different internal values for the same option (e.g. one site stores "1" for male, another stores "M" — we match on what you see).
+**Reuse answers across sites.** Remember a dietary preference on one registration form and reuse it on another. FormPilot can match options by their visible text even when the sites use different internal codes.
 
 **Multi-value fields with a picker.** Got a personal phone and a work phone? A personal email and a school email? FormPilot keeps all of them. A small ▾ appears next to the field so you can switch on the fly. It remembers which one you used where (your work email on Workday, your personal on Lagou).
 
@@ -77,11 +76,13 @@ That's it. The extension is installed.
 
 ### First time
 
-Click the FormPilot icon and choose **Enter details**. Start with your name, phone number and email. Changes save on this device. Use **Resume sections** to add education, work experience or other details whenever you need them.
+- **Already filled out a form?** Open the extension on that page and choose **Remember**. If **Import from this page** appears, you can also save recognized details to a profile.
+- **Starting from scratch?** Choose **Add my details** or use **Custom Fields** to save answers such as a billing name or seating preference.
+- **Have a resume?** Select or drop a PDF, DOCX or DOC file. Review and edit the extracted fields, then choose **Confirm import**. Your new profile becomes active and existing profiles stay intact. See [import limits](docs/resume-import.md).
 
-If you’ve already filled in an application, open FormPilot on that page and choose **Import from this page** when offered. You can also drop a JSON backup exported by FormPilot into the popup.
+FormPilot JSON backups restore directly and skip the document preview.
 
-### On a job site
+### Fill a web form
 
 Two ways:
 

@@ -1,4 +1,5 @@
 import React, { act } from 'react';
+import { strToU8, zipSync } from 'fflate';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import Dashboard from '@/entrypoints/dashboard/App';
@@ -103,9 +104,9 @@ it('opens the JSON backup file picker before the active profile has loaded', asy
   try {
     await act(async () => root.render(<Dashboard />));
     const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
-    expect(input.accept).toBe('.json');
+    expect(input.accept.split(',')).toEqual(expect.arrayContaining(['.pdf', '.docx', '.doc', '.json']));
     await act(async () => release());
-    expect(input.accept).toBe('.json');
+    expect(input.accept.split(',')).toEqual(expect.arrayContaining(['.pdf', '.docx', '.doc', '.json']));
   } finally {
     vi.restoreAllMocks();
   }
@@ -443,4 +444,58 @@ it('flushes edits on the save shortcut and when leaving before the debounce fire
   act(() => editName('Leaving'));
   await act(async () => { window.dispatchEvent(new Event('pagehide')); });
   expect((await listResumes())[0].basic.name).toBe('Leaving');
+});
+
+it('edits a DOCX in memory, discards on cancel and saves only the confirmed profile', async () => {
+  const first = await createResume('Original');
+  await setActiveResumeId(first.meta.id);
+  await act(async () => root.render(<Dashboard />));
+  const docx = new File([new Uint8Array(zipSync({
+    'word/document.xml': strToU8('<w:document xmlns:w="urn:word"><w:body>' +
+      '<w:p><w:r><w:t>Name: Alex Chen</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>Email: alex@example.org</w:t></w:r></w:p></w:body></w:document>'),
+  }))], 'profile.docx');
+
+  async function preview() {
+    const input = host.querySelector<HTMLInputElement>('aside input[type="file"]')!;
+    await act(async () => {
+      Object.defineProperty(input, 'files', { value: [docx], configurable: true });
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => vi.dynamicImportSettled());
+    const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
+    const name = dialog.querySelector<HTMLInputElement>('fieldset .fp-card input')!;
+    expect(name.value).toBe('Alex Chen');
+    act(() => editInput(name, 'Taylor Chen'));
+    expect(name.value).toBe('Taylor Chen');
+    expect(nameField().value).toBe('');
+    expect(await listResumes()).toEqual([first]);
+    return dialog;
+  }
+
+  const cancelled = await preview();
+  act(() => cancelled.querySelector<HTMLButtonElement>(`[aria-label="${t('import.close')}"]`)!.click());
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(await listResumes()).toEqual([first]);
+
+  const accepted = await preview();
+  const confirm = [...accepted.querySelectorAll('button')].find((button) => button.textContent === t('import.confirm'))!;
+  await act(async () => confirm.click());
+  const all = await listResumes();
+  expect(all).toHaveLength(2);
+  expect(all[0]).toEqual(first);
+  expect(all[1].basic.name).toBe('Taylor Chen');
+  expect(all[1].basic.email[0].value).toBe('alex@example.org');
+  expect(nameField().value).toBe('Taylor Chen');
+});
+
+it('supports a custom answer as the first edit with no work or education required', async () => {
+  window.history.replaceState(null, '', '#custom');
+  await act(async () => root.render(<Dashboard />));
+  const [key, answer] = host.querySelectorAll<HTMLInputElement>('#section-custom input');
+  expect(document.activeElement).toBe(key);
+  act(() => editInput(key, 'Seat preference'));
+  act(() => editInput(answer, 'Window'));
+  await act(async () => { window.dispatchEvent(new Event('pagehide')); });
+  expect((await listResumes())[0].custom).toEqual([{ key: 'Seat preference', value: 'Window' }]);
 });
