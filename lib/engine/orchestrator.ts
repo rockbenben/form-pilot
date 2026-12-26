@@ -42,6 +42,8 @@ export function getValueFromResume(
   profileDomainPrefs: Record<string, Record<string, string>> = {},
   onProfilePick?: (resumePath: string, candidateId: string) => void,
 ): string {
+  // Empty and legacy profiles use zero for an unset age.
+  if (path === 'basic.age' && !resume.basic.age) return '';
   // Phase B: profile multi-value dispatch.
   if (path === 'basic.phone') {
     const picked = resolveCandidate(

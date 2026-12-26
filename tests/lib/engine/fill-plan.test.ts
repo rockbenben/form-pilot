@@ -19,6 +19,58 @@ const input = (id: string) => document.querySelector<HTMLInputElement>('#' + id)
 
 afterEach(() => { document.body.innerHTML = ''; });
 
+it('treats unset age as empty while preserving a real profile age and explicit zero answers', async () => {
+  document.body.innerHTML = '<label>Age<input id="age" type="number"></label>';
+  expect(previewRows(await scan())[0]).toMatchObject({ value: '', selected: false });
+  await orchestrateFill(document, profile, null);
+  expect(input('age').value).toBe('');
+  const known = { ...profile, basic: { ...profile.basic, age: 32 } };
+  expect(previewRows(await prepareFill(document, known, null))[0]).toMatchObject({ value: '32', selected: true });
+  await applyFillPlan(await scan(), null, [{ id: 0, value: '0' }]);
+  expect(input('age').value).toBe('0');
+});
+
+it('replaces a populated date only on explicit confirmation of the unchanged preview', async () => {
+  document.body.innerHTML = '<label>Birthday<input type="date" id="birth" value="2001-02-03"></label>';
+  const person = { ...profile, basic: { ...profile.basic, birthday: '1990-01-01' } };
+  const plan = await prepareFill(document, person, null);
+  const rows = previewRows(plan);
+  expect(rows[0]).toMatchObject({ current: '2001-02-03', selected: false });
+  expect((await applyFillPlan(plan, null)).filled).toBe(0);
+  expect(input('birth').value).toBe('2001-02-03');
+  const edits = [{ id: 0, value: '1990-02-03' }];
+  const fresh = await prepareFill(document, person, null);
+  expect(validateEdits(plan, rows, fresh, edits)).toBe(true);
+  expect((await applyFillPlan(fresh, null, edits)).filled).toBe(1);
+  expect(input('birth').value).toBe('1990-02-03');
+  expect(validateEdits(plan, rows, await prepareFill(document, person, null), edits)).toBe(false);
+});
+
+it('flags an occupied custom date picker for review without activating it', async () => {
+  document.body.innerHTML = '<div class="el-date-editor">' +
+    '<input aria-label="Arrival" id="arrival" readonly value="2026-02-03"></div>';
+  const click = vi.fn();
+  input('arrival').onclick = click;
+  const plan = await scan();
+  expect(previewRows(plan)[0]).toMatchObject({ current: '2026-02-03', selected: false });
+  const result = await applyFillPlan(plan, null, [{ id: 0, value: '2026-03-04' }]);
+  expect(result.items[0]).toMatchObject({ status: 'uncertain', failed: true });
+  expect(input('arrival').value).toBe('2026-02-03');
+  expect(click).not.toHaveBeenCalled();
+});
+
+it('reports confirmed dates changed by the page or rejected by the control', async () => {
+  document.body.innerHTML = '<label>姓名<input id="a"></label><label>Birthday<input id="b" type="date"></label>' +
+    '<label>Arrival<input id="c" type="date" value="2026-02-03"></label>';
+  input('a').oninput = () => { input('b').value = '2000-01-01'; };
+  const result = await applyFillPlan(await scan(), null, [
+    { id: 0, value: 'Lee' }, { id: 1, value: '1990-02-03' }, { id: 2, value: 'invalid' },
+  ]);
+  expect(result).toMatchObject({ filled: 1, uncertain: 2 });
+  expect(result.items.filter(i => i.failed).map(i => i.element)).toEqual([input('b'), input('c')]);
+  expect([input('b').value, input('c').value]).toEqual(['2000-01-01', '2026-02-03']);
+});
+
 it('previews without writes, then applies only checked edits without recording an unused candidate', async () => {
   document.body.innerHTML = `
     <label>姓名<input id="a"></label>

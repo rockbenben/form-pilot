@@ -5,7 +5,7 @@ import type { ScannedItem } from './scanner';
 import { choiceLabel, type ChoiceElement } from './heuristic/choices';
 import { fillElement, type FillOptions } from './heuristic/fillers';
 import { fieldValue } from '@/lib/engine/field-value';
-import { isSensitiveLabel, MAX_FIELD_SIZE } from '@/lib/capture/sensitive';
+import { isProtectedControl, MAX_FIELD_SIZE } from '@/lib/capture/sensitive';
 
 export interface FillEdit {
   mapping?: { sourceId: string; scope: 'once' | 'site' | 'similar' };
@@ -46,13 +46,7 @@ export interface PlannedField {
 }
 
 export function isProtected(s: ScannedItem, skipSensitive: boolean) {
-  const el = s.element;
-  if (el.matches('input[type=password],input[type=hidden],input[type=file]')) return true;
-  const autocomplete = el.getAttribute('autocomplete') ?? '';
-  if (/\b(?:one-time-code|cc-\w+|current-password|new-password)\b/i.test(autocomplete)) return true;
-  return skipSensitive && isSensitiveLabel([
-    s.label, s.signals?.labelText, el.id, ...['name', 'aria-label', 'placeholder', 'title'].map(k => el.getAttribute(k)),
-  ].join(' '));
+  return isProtectedControl(s.element, skipSensitive, s.label, s.signals?.labelText);
 }
 
 function editable(el: Element, kind: InputType) {
@@ -139,7 +133,9 @@ export async function applyFillPlan(
     const { scan, choices, profileHit, formHit } = field;
     const { element, label, source, resumePath, inputType, confidence } = scan;
     const control = widget(element);
-    if (control?.value || (inputType === 'date' && fieldValue(element))) continue;
+    // A confirmed edit may replace a stable native date. Occupied custom
+    // widgets remain protected and are reported for review if selected.
+    if (!selected && (control?.value || (inputType === 'date' && fieldValue(element)))) continue;
     if ((!selected && field.ask) || (canWrite && !canWrite(element))) continue;
     const edit = selected?.get(id);
     const choice = choices && edit !== undefined ? choices[Number(edit)] : field.options?.choice;
@@ -148,9 +144,9 @@ export async function applyFillPlan(
       edit !== undefined && edit !== (field.options?.candidates?.[0] ?? field.value);
     const opts = changed ? { choice, resumePath } : field.options;
     let filled = false;
-    if (!field.protected && value && editable(element, inputType) && (!choices || choice) &&
+    if (!field.protected && !control?.value && value && editable(element, inputType) && (!choices || choice) &&
       (!initial || initial.get(id) === fieldValue(element)) &&
-      !element.matches('input[type=password],input[type=hidden],input[type=file]')) {
+      !isProtectedControl(element, false)) {
       try {
         if (control) {
           filled = await writeWidget(element, inputType === 'checkbox' ? checkboxValue(value) : value,

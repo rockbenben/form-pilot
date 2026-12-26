@@ -88,7 +88,7 @@ FormPilot JSON backups restore directly and skip the document preview.
 2. Compare suggestions with existing values. Fields with existing values, uncertain suggestions and checkboxes start unchecked. Edit any suggestion or enter an answer for a blank field to select it.
 3. Confirm to fill only the checked fields. Cancel discards your edits. Neither action changes your saved answers. If the form changes, rescan when prompted.
 
-For familiar forms, choose **Quick fill** or click the toolbar’s lightning button to skip the preview. This may replace existing values.
+For familiar forms, choose **Quick fill** or click the toolbar’s lightning button to skip the preview. To replace an existing date in a native input, select it in the preview. Change populated custom date pickers directly on the page.
 
 Filled fields get color-coded so you can see at a glance what's trustworthy:
 
