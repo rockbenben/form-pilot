@@ -33,10 +33,6 @@ export function registerLocaleMessages(locale: Locale, messages: Messages): void
   loadedMessages.set(locale, messages);
 }
 
-export function getLoadedMessages(locale: Locale): Messages | undefined {
-  return loadedMessages.get(locale);
-}
-
 /** Lazy-load exactly one active locale JSON from extension assets and cache it. */
 export async function loadLocale(locale: Locale): Promise<Messages> {
   const cached = loadedMessages.get(locale);

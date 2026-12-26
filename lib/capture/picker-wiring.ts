@@ -28,6 +28,7 @@ import {
 } from '@/components/capture/mount-candidate-picker';
 import { detectElementKind } from './element-value';
 import { fillElement } from '@/lib/engine/heuristic/fillers';
+import { openDashboardSection } from '@/lib/ui/resume-section';
 import type { Locale } from '@/lib/i18n/core';
 
 export type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -74,8 +75,7 @@ export interface PickerHandlersDeps {
   onPin: (candidateId: string | null) => Promise<unknown>;
   /** Persist a deletion. */
   onDelete: (candidateId: string) => Promise<unknown>;
-  /** Dashboard anchor to open from "manage all". */
-  manageAllHash: string;
+  manageAllSection: 'basic' | 'savedPages';
 }
 
 export interface PickerHandlers {
@@ -140,7 +140,7 @@ export function createPickerHandlers(deps: PickerHandlersDeps): PickerHandlers {
     },
 
     onManageAll() {
-      window.open(chrome.runtime.getURL('/dashboard.html') + deps.manageAllHash, '_blank');
+      openDashboardSection(deps.manageAllSection);
     },
   };
 }

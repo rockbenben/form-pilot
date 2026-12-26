@@ -39,6 +39,7 @@ export function normalizeSettings(raw: unknown): Settings {
   return {
     toolbarPosition,
     skipSensitive: typeof rec.skipSensitive === 'boolean' ? rec.skipSensitive : DEFAULT_SETTINGS.skipSensitive,
+    autoDraft: typeof rec.autoDraft === 'boolean' ? rec.autoDraft : DEFAULT_SETTINGS.autoDraft,
     triggerMode: rec.triggerMode === 'auto' || rec.triggerMode === 'manual'
       ? rec.triggerMode
       : DEFAULT_SETTINGS.triggerMode,

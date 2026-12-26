@@ -1,2 +1,12 @@
 @import "tailwindcss";
 @import "../../lib/ui/page-tokens.css";
+
+.fp-input {
+  scroll-margin-block: 11rem 3rem;
+}
+
+@media (min-width: 64rem) {
+  .fp-input {
+    scroll-margin-block-start: 6rem;
+  }
+}

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type { BasicInfo } from '@/lib/storage/types';
-import { getActiveResumeId } from '@/lib/storage/resume-store';
 import {
   addProfileCandidate,
   clearProfileDomainPref,
@@ -17,13 +16,15 @@ import { enumSuggestions } from '@/lib/ui/enum-suggestions';
 import { ChevronDownIcon } from '@/lib/ui/icons';
 
 interface BasicInfoProps {
+  resumeId: string;
   data: BasicInfo;
   onChange: (patch: Partial<BasicInfo>) => void;
-  flushPendingSave: () => Promise<void>;
+  flushPendingSave: (write: () => Promise<unknown>) => Promise<void>;
   refreshFromStorage: () => Promise<void>;
 }
 
 export default function BasicInfoSection({
+  resumeId,
   data,
   onChange,
   flushPendingSave,
@@ -34,9 +35,8 @@ export default function BasicInfoSection({
   const [showMore, setShowMore] = useState(false);
 
   const refreshPrefs = useCallback(async () => {
-    const id = await getActiveResumeId();
-    setProfileDomainPrefs(id ? await listForResume(id) : {});
-  }, []);
+    setProfileDomainPrefs(await listForResume(resumeId));
+  }, [resumeId]);
 
   useEffect(() => { refreshPrefs(); }, [refreshPrefs]);
 
@@ -54,13 +54,10 @@ export default function BasicInfoSection({
 
   const withRefresh = async (op: (resumeId: string) => Promise<unknown>) => {
     try {
-      await flushPendingSave();
-      const id = await getActiveResumeId();
-      if (id) await op(id);
+      await flushPendingSave(() => op(resumeId));
+      await refreshFromStorage();
     } catch (err) {
       console.error('Candidate mutation failed:', err);
-    } finally {
-      await refreshFromStorage();
     }
   };
 
@@ -79,8 +76,7 @@ export default function BasicInfoSection({
       await withRefresh((id) => setProfilePin(id, path, cid));
     },
     onClearDomainPref: async (domain: string) => {
-      const id = await getActiveResumeId();
-      if (id) await clearProfileDomainPref(id, path, domain);
+      await clearProfileDomainPref(resumeId, path, domain);
       await refreshPrefs();
     },
   });
@@ -107,6 +103,7 @@ export default function BasicInfoSection({
     <div className="fp-card p-5">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
         <FormField
+          inputId="basic-name"
           label={t('basic.name')}
           value={data.name}
           onChange={(v) => onChange({ name: v })}
@@ -121,6 +118,8 @@ export default function BasicInfoSection({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
         <CandidateListField
+          inputId="basic-phone"
+          inputMode="tel"
           label={t('basic.phone')}
           candidates={data.phone}
           pinnedId={data.phonePinnedId}
@@ -129,6 +128,8 @@ export default function BasicInfoSection({
           {...candidateHandlers('basic.phone')}
         />
         <CandidateListField
+          inputId="basic-email"
+          inputMode="email"
           label={t('basic.email')}
           candidates={data.email}
           pinnedId={data.emailPinnedId}

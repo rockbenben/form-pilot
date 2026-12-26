@@ -2,19 +2,22 @@ import type { FillResult } from '@/lib/engine/adapters/types';
 import { applyElementDirection, loadT, resolveLocale, type TranslateFn } from '@/lib/i18n/core';
 import { ensureInjectStyles } from '@/lib/ui/inject-css';
 import { restoredMessage } from '@/lib/ui/message-outcome';
+import { groupReview, locateField, summarizeFill } from '@/lib/ui/fill-review';
 import { STATUS_COLORS } from '@/lib/ui/field-status';
-import { sectionForResumePath } from '@/lib/ui/resume-section';
+import { openDashboardSection, sectionForResumePath } from '@/lib/ui/resume-section';
 import { bindMenuKeys, h, svgIcon, type DomIconName } from '@/lib/ui/dom-icons';
 
 export interface RememberResult {
   ok: boolean;
   msg: string;
   canSyncProfile?: boolean;
+  empty?: boolean;
 }
 
 export interface ToolbarController {
   setDraftCount: (count: number | null) => void;
   setDirty: (dirty: boolean) => void;
+  closeResult: () => void;
   setFillResult: (result: FillResult | null) => void;
 }
 
@@ -90,78 +93,65 @@ export function createToastElement(opts: ToastOptions): { el: HTMLElement; clean
   return { el, cleanup: () => { if (timer !== undefined) clearTimeout(timer); } };
 }
 
-function locateField(element: Element): void {
-  if (typeof element.scrollIntoView === 'function') {
-    element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
-  const focusable = element as HTMLElement;
-  if (typeof focusable.focus === 'function') focusable.focus({ preventScroll: true });
-}
-
 export function createResultBubbleElement(opts: {
   result: FillResult;
-  onClose: () => void;
+  onClose: (reason: 'dismiss' | 'located') => void;
   onRefill?: () => void;
-  flipDown?: boolean;
   t: TranslateFn;
   onOpenProfile?: (section: string) => void;
 }): HTMLElement {
-  const { result, onClose, onRefill, flipDown = false, t, onOpenProfile } = opts;
-  const uncertain = result.items.filter((i) => i.status === 'uncertain');
-  const missing = result.items.filter((i) => i.status === 'empty');
-  const attention = uncertain.length + missing.length;
-
-  const makeGroup = (status: 'uncertain' | 'empty', items: FillResult['items']) => {
-    if (!items.length) return null;
-    const iconName: DomIconName = status === 'uncertain' ? 'warn' : 'edit';
-    const shown = items.slice(0, 6);
-    const wrap = h('div', { style: { marginTop: '8px' } },
-      h('div', { className: 'fp-eyebrow', style: { color: STATUS_COLORS[status], marginBottom: '4px' } },
-        status === 'uncertain' ? t('toolbar.uncertain') : t('toolbar.empty'),
+  const { result, onClose, onRefill, t, onOpenProfile } = opts;
+  const { attentionItems } = summarizeFill(result);
+  const groups = groupReview(attentionItems);
+  const missing = attentionItems.find((item) => item.status === 'empty');
+  const attention = attentionItems.length;
+  const list = h('div', { className: 'fp-result-list', tabindex: '0' });
+  for (const { status, title, items } of groups) {
+    const group = h('section', undefined,
+      h('div', { className: 'fp-result-heading', style: { color: STATUS_COLORS[status] } },
+        svgIcon(status === 'uncertain' ? 'warn' : 'edit', 13),
+        t(title),
+        h('span', { style: { marginInlineStart: 'auto' } }, String(items.length)),
       ),
     );
-    for (const item of shown) {
-      const label = item.label || item.resumePath || t('toolbar.field.unknown');
-      const iconSpan = h('span', { style: { display: 'inline-flex', color: STATUS_COLORS[status], flex: 'none' } }, svgIcon(iconName, 13));
-      const textSpan = h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label);
-      if (item.element) {
-        const target = item.element;
-        wrap.appendChild(h('button', { type: 'button', className: 'fp-result-item', title: t('bubble.locate'), onClick: () => locateField(target) },
-          iconSpan, textSpan, h('span', { className: 'fp-result-locate', 'aria-hidden': 'true' }, svgIcon('locate', 12)),
-        ));
-      } else {
-        wrap.appendChild(h('div', { className: 'fp-result-item' }, iconSpan, textSpan));
-      }
+    for (const item of items) {
+      const label = h('bdi', undefined, item.label || t('toolbar.field.unknown'));
+      group.append(item.canLocate
+        ? h('button', {
+            type: 'button', className: 'fp-result-item', title: t('bubble.locate'),
+            onClick: () => { if (locateField(result.items[item.index].element)) onClose('located'); },
+          }, label, h('span', { className: 'fp-result-locate', 'aria-hidden': 'true' }, svgIcon('locate', 12)))
+        : h('div', { className: 'fp-result-item' }, label));
     }
-    if (items.length > shown.length) {
-      wrap.appendChild(h('div', { className: 'fp-faint', style: { marginTop: '4px', fontSize: '12px' } }, t('bubble.more', { n: items.length - shown.length })));
-    }
-    return wrap;
-  };
+    list.append(group);
+  }
 
-  const style: Partial<CSSStyleDeclaration> = flipDown
-    ? { top: '100%', insetInlineStart: '0', marginTop: '8px', minWidth: '232px', maxWidth: '300px' }
-    : { bottom: '100%', insetInlineStart: '0', marginBottom: '8px', minWidth: '232px', maxWidth: '300px' };
-
-  const footer = (missing.length > 0 && onOpenProfile) || onRefill
+  const footer = (missing && onOpenProfile) || onRefill
     ? h('div', undefined,
         h('div', { className: 'fp-menu-sep', style: { margin: '10px 0 8px' } }),
         h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '6px' } },
           onRefill ? h('button', { type: 'button', className: 'fp-btn fp-btn-text', onClick: onRefill }, svgIcon('bolt', 13), t('popup.refill')) : null,
-          missing.length > 0 && onOpenProfile
-            ? h('button', { type: 'button', className: 'fp-btn fp-btn-primary', onClick: () => onOpenProfile(sectionForResumePath(missing[0]?.resumePath ?? '')) }, t('bubble.fix', { n: result.empty }))
+          missing && onOpenProfile
+            ? h('button', { type: 'button', className: 'fp-btn fp-btn-primary', onClick: () => onOpenProfile(sectionForResumePath(missing.resumePath)) }, t('bubble.fix', { n: result.empty }))
             : null,
         ),
       )
     : null;
 
-  return h('div', { className: 'fp-bubble', style },
+  return h('div', {
+    className: 'fp-bubble', tabindex: '-1', role: 'region', 'aria-label': t('toolbar.result'),
+    onKeyDown: (event) => {
+      if (!(event instanceof KeyboardEvent) || event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose('dismiss');
+    },
+  },
     h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' } },
       h('span', { className: 'fp-bubble-title' }, attention > 0 ? t('capsule.needsAttention', { n: attention }) : t('capsule.filledCount', { n: result.filled })),
-      h('button', { type: 'button', className: 'fp-icon-btn', style: { width: '22px', height: '22px' }, title: t('import.close'), 'aria-label': t('import.close'), onClick: onClose }, svgIcon('close', 14)),
+      h('button', { type: 'button', className: 'fp-icon-btn', style: { width: '22px', height: '22px' }, title: t('import.close'), 'aria-label': t('import.close'), onClick: () => onClose('dismiss') }, svgIcon('close', 14)),
     ),
-    makeGroup('uncertain', uncertain),
-    makeGroup('empty', missing),
+    attention ? list : null,
     footer,
   );
 }
@@ -180,6 +170,7 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
   let saving = false;
   let fillResult: FillResult | null = null;
   let showResult = false;
+  let reviewScroll = 0;
   let dismissing = false;
   let moreOpen = false;
   let confirmDelete = false;
@@ -189,7 +180,7 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
 
   const scope = h('div', {
     className: 'fp-scope',
-    style: { position: 'fixed', left: `${pos.x}px`, bottom: `${pos.y}px`, zIndex: '999999', pointerEvents: 'auto' },
+    style: { position: 'fixed', width: 'max-content', left: `${pos.x}px`, bottom: `${pos.y}px`, zIndex: '999999', pointerEvents: 'auto' },
   });
   container.appendChild(scope);
 
@@ -198,14 +189,44 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
     cleanupRender = [];
   };
 
+  const position = () => {
+    const width = document.documentElement.clientWidth || window.innerWidth;
+    const height = window.innerHeight;
+    scope.style.maxWidth = `${width - 16}px`;
+    const barWidth = scope.offsetWidth;
+    const barHeight = scope.offsetHeight;
+    pos.x = Math.max(8, Math.min(pos.x, width - barWidth - 8));
+    pos.y = Math.max(8, Math.min(pos.y, height - barHeight - 8));
+    scope.style.left = `${pos.x}px`;
+    scope.style.bottom = `${pos.y}px`;
+    const bubble = scope.querySelector<HTMLElement>('.fp-bubble');
+    if (!bubble) return;
+    bubble.style.maxWidth = `${width - 16}px`;
+    const above = height - pos.y - barHeight;
+    const start = getComputedStyle(scope).direction === 'rtl' ? width - pos.x - barWidth : pos.x;
+    bubble.style.insetInlineStart = `${Math.min(0, width - start - bubble.offsetWidth - 8)}px`;
+    bubble.style.top = above < pos.y ? 'calc(100% + 8px)' : '';
+    bubble.style.bottom = above >= pos.y ? 'calc(100% + 8px)' : '';
+    bubble.style.maxHeight = `${Math.min(380, Math.max(above, pos.y) - 16)}px`;
+  };
+  window.addEventListener('resize', position);
+
+  const closeResult = () => {
+    if (!showResult) return;
+    showResult = false;
+    render();
+  };
+
   const doFill = async () => {
     if (filling) return;
     filling = true;
+    showResult = false;
     toast = null;
     moreOpen = false;
     render();
     try {
       const result = await opts.onFill();
+      reviewScroll = 0;
       fillResult = result;
       draftCount = null;
       showResult = result.uncertain + result.empty > 0;
@@ -223,7 +244,18 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
     try {
       const { filled, total } = await fn();
       draftCount = null;
-      toast = { message: restoredMessage(t, filled, total), variant: filled > 0 ? 'success' : 'warn', persist: true };
+      toast = filled > 0
+        ? { message: restoredMessage(t, filled, total), variant: 'success', persist: true }
+        : {
+            message: restoredMessage(t, filled, total),
+            variant: 'warn',
+            persist: true,
+            actionLabel: t('capsule.deleteDraft'),
+            onAction: () => {
+              toast = null;
+              void opts.onDeleteDraft().finally(() => render());
+            },
+          };
     } finally {
       filling = false;
       render();
@@ -246,17 +278,25 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
   const doRemember = async () => {
     if (saving) return;
     saving = true;
+    showResult = false;
     render();
     try {
       const res = await opts.onRemember();
       if (res.ok) dirty = false;
       toast = {
         message: res.msg,
-        variant: res.ok ? 'success' : 'error',
-        actionLabel: res.ok ? (res.canSyncProfile ? t('capsule.syncProfile') : undefined) : t('dialog.retry'),
+        variant: res.ok ? 'success' : res.empty ? 'info' : 'error',
+        persist: res.ok && Boolean(res.canSyncProfile),
+        actionLabel: res.ok
+          ? (res.canSyncProfile ? t('capsule.syncProfile') : undefined)
+          : res.empty
+            ? undefined
+            : t('dialog.retry'),
         onAction: res.ok
           ? (res.canSyncProfile ? () => { void doSyncProfile(); } : undefined)
-          : () => { void doRemember(); },
+          : res.empty
+            ? undefined
+            : () => { void doRemember(); },
       };
     } finally {
       saving = false;
@@ -264,11 +304,11 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
     }
   };
 
-  const render = () => {
+  const render = (resetScroll = false) => {
     if (destroyed) return;
     clearCleanups();
-    scope.style.left = `${pos.x}px`;
-    scope.style.bottom = `${pos.y}px`;
+    const oldList = scope.querySelector<HTMLElement>('.fp-result-list');
+    reviewScroll = resetScroll ? 0 : oldList?.scrollTop ?? reviewScroll;
     scope.textContent = '';
 
     const flipDown = typeof window !== 'undefined' && pos.y > window.innerHeight * 0.55;
@@ -287,6 +327,7 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
       });
       cleanupRender.push(tNode.cleanup);
       scope.appendChild(tNode.el);
+      position();
       return;
     }
 
@@ -295,15 +336,17 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
     if (showResult && fillResult) {
       wrap.appendChild(createResultBubbleElement({
         result: fillResult,
-        onClose: () => { showResult = false; render(); },
+        onClose: (reason) => {
+          closeResult();
+          if (reason === 'dismiss') scope.querySelector<HTMLButtonElement>('[aria-expanded]')?.focus();
+        },
         onRefill: () => { void doFill(); },
-        flipDown,
         t,
-        onOpenProfile: (section = 'basic') => window.open(chrome.runtime.getURL('/dashboard.html') + '#' + section, '_blank'),
+        onOpenProfile: openDashboardSection,
       }));
     }
 
-    if (toast) {
+    if (toast && !showResult) {
       const tNode = createToastElement({
         ...toast,
         flipDown,
@@ -330,8 +373,7 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
         pos.y = Math.max(0, pos.y + (lastY - me.clientY));
         lastX = me.clientX;
         lastY = me.clientY;
-        scope.style.left = `${pos.x}px`;
-        scope.style.bottom = `${pos.y}px`;
+        position();
       };
       const onUp = () => {
         bar.setAttribute('data-dragging', 'false');
@@ -365,7 +407,13 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
         type: 'button',
         className: `fp-btn ${attention > 0 ? 'fp-btn-warn' : 'fp-btn-success'}`,
         title: t('toolbar.result'),
-        onClick: (e) => { e.stopPropagation(); showResult = !showResult; render(); },
+        'aria-expanded': String(showResult),
+        onClick: (e) => {
+          e.stopPropagation();
+          showResult = !showResult;
+          render();
+          scope.querySelector<HTMLElement>(showResult ? '.fp-bubble' : '[aria-expanded]')?.focus();
+        },
       },
         svgIcon(attention > 0 ? 'warn' : 'check', 14),
         h('span', undefined, attention > 0
@@ -434,6 +482,9 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
     }
 
     scope.appendChild(wrap);
+    position();
+    const list = scope.querySelector<HTMLElement>('.fp-result-list');
+    if (list) list.scrollTop = reviewScroll;
   };
 
   render();
@@ -441,21 +492,25 @@ export function createToolbarView(container: HTMLElement, opts: ToolbarViewProps
   return {
     unmount() {
       destroyed = true;
+      window.removeEventListener('resize', position);
       clearCleanups();
       scope.remove();
     },
     setDraftCount(count) {
+      if (draftCount === count) return;
       draftCount = count;
       render();
     },
     setDirty(next) {
+      if (dirty === next) return;
       dirty = next;
       render();
     },
+    closeResult,
     setFillResult(result) {
       fillResult = result;
       showResult = result ? result.uncertain + result.empty > 0 : false;
-      render();
+      render(true);
     },
   };
 }
@@ -493,6 +548,7 @@ export async function mountToolbar(options: ToolbarMountOptions): Promise<Mounte
     unmount: () => ui.remove(),
     setDraftCount(count) { pendingDraft = count; view?.setDraftCount(count); },
     setDirty(d) { pendingDirty = d; view?.setDirty(d); },
+    closeResult() { view?.closeResult(); },
     setFillResult(r) { view?.setFillResult(r); },
   };
 }

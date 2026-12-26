@@ -27,6 +27,14 @@ describe('translation dictionaries', () => {
     expect(enKeys.length).toBeGreaterThan(200);
   });
 
+  it.each(LOCALES)('$code only offers supported backup formats during setup', ({ code }) => {
+    const dict = readDict(code);
+    for (const key of ['popup.dropHint', 'dashboard.import.hint', 'import.error.format']) {
+      expect(dict[key], key).toMatch(/JSON/i);
+      expect(dict[key], key).not.toMatch(/PDF|Word|DOCX/i);
+    }
+  });
+
   it.each(OTHERS)('$code defines exactly the same keys as en', ({ code, dict }) => {
     expect(Object.keys(dict).sort(), `${code} key set`).toEqual(enKeys);
   });

@@ -101,6 +101,14 @@ export const INJECT_CSS = `
   user-select: none;
   cursor: grab;
 }
+.fp-scope .fp-toolbar .fp-btn {
+  min-width: 0;
+}
+.fp-scope .fp-toolbar .fp-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fp-scope .fp-toolbar .fp-icon-btn { flex: none; }
 .fp-scope .fp-toolbar[data-dragging="true"] { cursor: grabbing; }
 .fp-scope .fp-divider {
   width: 1px;
@@ -205,32 +213,69 @@ export const INJECT_CSS = `
 .fp-scope .fp-menu-sep { border-top: 1px solid var(--fp-line); margin: 4px 0; }
 
 .fp-scope .fp-bubble {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(300px, 100vw - 16px);
+  max-height: min(380px, 100vh - 64px);
+  overflow-wrap: anywhere;
   position: absolute;
   z-index: 2147483600;
   background: var(--fp-surface);
   border-radius: 12px;
   box-shadow: var(--fp-shadow);
-  padding: 14px 16px;
+  padding: 12px;
   color: var(--fp-ink);
 }
-.fp-scope .fp-bubble-title { font-size: 13px; font-weight: 600; }
-.fp-scope .fp-eyebrow {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  color: var(--fp-ink-2);
+.fp-scope .fp-bubble .fp-btn {
+  min-height: 28px;
+  height: auto;
+  padding: 4px 10px;
+  white-space: normal;
+  border-radius: 12px;
 }
-.fp-scope .fp-stat { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.fp-scope .fp-muted { color: var(--fp-ink-2); }
-.fp-scope .fp-faint { color: var(--fp-ink-2); }
+.fp-scope .fp-bubble:focus-visible {
+  outline: 2px solid var(--fp-primary);
+  outline-offset: 2px;
+}
+.fp-scope .fp-result-list {
+  min-height: 0;
+  max-height: 252px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  margin-top: 8px;
+  scroll-padding-top: 30px;
+}
+.fp-scope .fp-result-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--fp-sunken);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.fp-scope .fp-result-list:focus-visible,
+.fp-scope button.fp-result-item:focus-visible {
+  outline: 2px solid var(--fp-primary);
+  outline-offset: -2px;
+}
+.fp-scope .fp-bubble-title { font-size: 13px; font-weight: 600; }
 .fp-scope .fp-result-item {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 6px;
   width: 100%;
-  margin-top: 2px;
-  padding: 4px 6px;
+  padding: 5px 8px;
+  line-height: 18px;
   border-radius: 6px;
   font-size: 12px;
   text-align: start;

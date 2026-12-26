@@ -33,6 +33,7 @@ describe('EndDateField', () => {
     render(PRESENT, () => {});
     expect(checkbox().checked).toBe(true);
     expect(monthInput()).toBeNull();          // no box that could round-trip to ''
+    expect(host.querySelector('label')!.control?.tagName).toBe('OUTPUT');
     expect(host.textContent).toContain('至今');
   });
 
@@ -40,6 +41,7 @@ describe('EndDateField', () => {
     render('2021-03', () => {});
     expect(checkbox().checked).toBe(false);
     expect(monthInput()!.value).toBe('2021-03');
+    expect(host.querySelector('label')!.control).toBe(monthInput());
   });
 
   it('stores the sentinel — not the display text — when ticked', () => {

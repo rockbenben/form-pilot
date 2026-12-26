@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import type { Settings } from '@/lib/storage/types';
 import { getSettings, setSiteOverride, updateSettings } from '@/lib/storage/settings-store';
+import { exportFullBackup } from '@/lib/storage/backup';
 import { useI18n, LOCALES, type Locale } from '@/lib/i18n';
 import { STATUS_COLORS } from '@/lib/ui/field-status';
+import { DownloadIcon } from '@/lib/ui/icons';
 
 export default function SettingsSection() {
   const { t, locale, setLocale } = useI18n();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     getSettings().then(setSettings);
@@ -37,6 +40,24 @@ export default function SettingsSection() {
       setTimeout(() => setSaved(false), 1500);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const json = await exportFullBackup();
+      const date = new Date().toISOString().slice(0, 10);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `formpilot-backup-${date}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -100,6 +121,19 @@ export default function SettingsSection() {
 
         <label className="px-5 py-4 flex items-center justify-between gap-4 cursor-pointer hover:bg-sunken/50 transition-colors">
           <div>
+            <div className="text-sm font-medium text-ink">{t('settings.capture.autoDraft')}</div>
+            <p className="text-xs text-ink2 mt-0.5">{t('settings.capture.autoDraft.hint')}</p>
+          </div>
+          <input
+            type="checkbox"
+            className="fp-focus w-4 h-4 shrink-0"
+            checked={settings.autoDraft}
+            onChange={(e) => handleChange({ autoDraft: e.target.checked })}
+          />
+        </label>
+
+        <label className="px-5 py-4 flex items-center justify-between gap-4 cursor-pointer hover:bg-sunken/50 transition-colors">
+          <div>
             <div className="text-sm font-medium text-ink">{t('settings.capture.skipSensitive')}</div>
             <p className="text-xs text-ink2 mt-0.5">{t('settings.capture.skipSensitive.hint')}</p>
           </div>
@@ -150,6 +184,22 @@ export default function SettingsSection() {
               ))}
             </ul>
           )}
+        </div>
+
+        <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-medium text-ink">{t('settings.backup.title')}</div>
+            <p className="text-xs text-ink2 mt-0.5">{t('settings.backup.hint')}</p>
+          </div>
+          <button
+            type="button"
+            onClick={handleExportBackup}
+            disabled={exporting}
+            className="fp-focus shrink-0 self-start sm:self-auto h-9 px-3.5 rounded-xl text-xs font-semibold border border-line bg-canvas text-ink hover:bg-sunken transition-colors inline-flex items-center gap-1.5 disabled:opacity-60"
+          >
+            <DownloadIcon size={14} />
+            <span>{t('settings.backup.export')}</span>
+          </button>
         </div>
       </div>
 

@@ -222,4 +222,52 @@ describe('serializeFields', () => {
     expect(total).toBeLessThanOrEqual(MAX_TOTAL_SIZE);
     expect(fields.length).toBeLessThan(12);
   });
+
+  it('skips empty inputs and unchecked checkboxes when nonEmptyOnly=true while keeping signature indexes aligned', () => {
+    document.body.innerHTML = `
+      <div class="row"><label>Email</label><input type="email" value=""></div>
+      <div class="row"><label>Email</label><input type="email" value="bob@example.com"></div>
+      <div class="row"><input id="c1" type="checkbox"></div>
+      <div class="row"><input id="c2" type="checkbox" checked></div>
+    `;
+    const { fields } = serializeFields(document, { skipSensitive: true, nonEmptyOnly: true });
+    expect(fields).toHaveLength(2);
+    expect(fields[0]).toMatchObject({ kind: 'text', value: 'bob@example.com', index: 1 });
+    expect(fields[1]).toMatchObject({ kind: 'checkbox', value: 'true' });
+  });
+
+  it('generates valid unique CSS selectors for inputs wrapped in separate divs without ids', () => {
+    document.body.innerHTML = `
+      <form>
+        <div class="field"><input type="text" value="first"></div>
+        <div class="field"><input type="text" value="second"></div>
+        <div class="field"><input type="text" value="third"></div>
+      </form>
+    `;
+    const { fields } = serializeFields(document, { skipSensitive: true });
+    expect(fields).toHaveLength(3);
+    for (const f of fields) {
+      const matched = document.querySelectorAll(f.selector);
+      expect(matched).toHaveLength(1);
+      expect((matched[0] as HTMLInputElement).value).toBe(f.value);
+    }
+  });
+
+  it('captures custom iView/BOSS select and Ant Design readonly combobox values', () => {
+    document.body.innerHTML = `
+      <div class="ivu-select">
+        <div class="ivu-select-selection">
+          <span class="ivu-select-selected-value">本科</span>
+        </div>
+      </div>
+      <div class="ant-select">
+        <div class="ant-select-selector">
+          <input role="combobox" readonly value="">
+          <span class="ant-select-selection-item">北京市</span>
+        </div>
+      </div>
+    `;
+    const { fields } = serializeFields(document, { skipSensitive: true, nonEmptyOnly: true });
+    expect(fields.map((f) => f.value)).toEqual(['本科', '北京市']);
+  });
 });

@@ -1,3 +1,4 @@
+import { locateField, summarizeFill } from '@/lib/ui/fill-review';
 import { findAdapter } from '@/lib/engine/adapters/registry';
 import { orchestrateFill } from '@/lib/engine/orchestrator';
 import type { FillResult, FillStatus } from '@/lib/engine/adapters/types';
@@ -27,7 +28,7 @@ import { deleteDraft, getDraft, saveDraft } from '@/lib/storage/draft-store';
 import { getPageMemory, savePageMemory } from '@/lib/storage/page-memory-store';
 import { mountToolbar, type MountedToolbar, type RememberResult } from '@/components/toolbar/mount';
 import { serializeFields } from '@/lib/capture/serializer';
-import { restoreFields } from '@/lib/capture/restorer';
+import { countRestorableDraftFields, restoreFieldsAsync } from '@/lib/capture/restorer';
 import { scanFields } from '@/lib/engine/scanner';
 import { collectWriteBack } from '@/lib/capture/writeback';
 import { normalizeUrlForDraft, normalizeUrlForMemory } from '@/lib/capture/url-key';
@@ -79,12 +80,13 @@ export default defineContentScript({
     const DEFAULT_POSITION = { x: 16, y: 80 };
     const initialPosition = settings?.toolbarPosition ?? DEFAULT_POSITION;
     let skipSensitive = settings?.skipSensitive ?? true;
+    let autoDraft = settings?.autoDraft ?? true;
 
     let hasActive = false;
     let currentDraft: DraftSnapshot | null = null;
     let pageDirty = false;
     let programmaticFill = false;
-    let lastFillResult: FillResult | null = null;
+    let popupResult: FillResult | null = null;
     let autoDraftTimer: ReturnType<typeof setTimeout> | undefined;
 
     async function fetchActiveResume(): Promise<Resume | null> {
@@ -120,7 +122,6 @@ export default defineContentScript({
           skipSensitive,
         );
         applyFieldHighlights(result);
-        lastFillResult = result;
         const hits = result.formHits ?? [];
         if (hits.length > 0) {
           void bumpFormHitsBatch(hits, window.location.href).catch(() => {});
@@ -165,7 +166,7 @@ export default defineContentScript({
               },
               onPin: (candidateId) => setFormPin(sig, candidateId),
               onDelete: (candidateId) => deleteCandidate(sig, candidateId),
-              manageAllHash: '#savedPages',
+              manageAllSection: 'savedPages',
             });
             continue;
           }
@@ -204,7 +205,7 @@ export default defineContentScript({
               },
               onPin: (candidateId) => setProfilePin(resumeId, resumePath, candidateId),
               onDelete: (candidateId) => deleteProfileCandidate(resumeId, resumePath, candidateId),
-              manageAllHash: '#basic',
+              manageAllSection: 'basic',
             });
           }
         }
@@ -217,8 +218,11 @@ export default defineContentScript({
       }
     }
 
-    async function handleSaveDraft(): Promise<{ ok: boolean; msg: string }> {
-      const { fields, skipped } = serializeFields(document, { skipSensitive });
+    async function handleSaveDraft(): Promise<{ ok: boolean; msg: string; empty?: boolean }> {
+      const { fields, skipped } = serializeFields(document, { skipSensitive, nonEmptyOnly: true });
+      if (fields.length === 0) {
+        return { ok: false, empty: true, msg: t('capture.toast.nothingToRemember') };
+      }
       try {
         const url = normalizeUrlForDraft(window.location.href);
         await saveDraft(url, fields);
@@ -252,8 +256,11 @@ export default defineContentScript({
       };
     }
 
-    async function handleSaveMemory(): Promise<{ ok: boolean; msg: string }> {
-      const { fields } = serializeFields(document, { skipSensitive });
+    async function handleSaveMemory(): Promise<{ ok: boolean; msg: string; empty?: boolean }> {
+      const { fields } = serializeFields(document, { skipSensitive, nonEmptyOnly: true });
+      if (fields.length === 0) {
+        return { ok: false, empty: true, msg: t('capture.toast.nothingToRemember') };
+      }
       try {
         const url = normalizeUrlForMemory(window.location.href);
         await savePageMemory(url, fields);
@@ -265,17 +272,18 @@ export default defineContentScript({
     }
 
     async function handleRememberPage(): Promise<RememberResult> {
-      const { fields } = serializeFields(document, { skipSensitive });
+      const { fields } = serializeFields(document, { skipSensitive, nonEmptyOnly: true });
+      if (fields.length === 0) {
+        return { ok: false, empty: true, msg: t('capture.toast.nothingToRemember') };
+      }
       try {
         const memUrl = normalizeUrlForMemory(window.location.href);
         await savePageMemory(memUrl, fields);
         await saveFormEntries(fields, memUrl);
 
-        if (fields.length > 0) {
-          const draftUrl = normalizeUrlForDraft(window.location.href);
-          saveDraft(draftUrl, fields).catch(() => { /* best effort draft checkpoint */ });
-          currentDraft = { url: draftUrl, savedAt: Date.now(), fields };
-        }
+        const draftUrl = normalizeUrlForDraft(window.location.href);
+        saveDraft(draftUrl, fields).catch(() => { /* best effort draft checkpoint */ });
+        currentDraft = { url: draftUrl, savedAt: Date.now(), fields };
 
         pageDirty = false;
         toolbar?.setDirty(false);
@@ -305,8 +313,14 @@ export default defineContentScript({
       if (!snapshot) return { filled: 0, total: 0 };
       programmaticFill = true;
       try {
-        const { restored, missing, elements } = restoreFields(document, snapshot.fields);
+        const { restored, missing, elements } = await restoreFieldsAsync(document, snapshot.fields, {
+          skipEmpty: true,
+        });
         paintDraftHighlights(elements);
+        if (restored > 0 && missing === 0) {
+          await deleteDraft(url).catch(() => {});
+          currentDraft = null;
+        }
         if (alsoFill) {
           await handleFill();
         }
@@ -335,10 +349,12 @@ export default defineContentScript({
     let toolbarMountToken = 0;
 
     function teardownToolbar(): void {
+      clearTimeout(autoDraftTimer);
       cleanupObservers?.();
       cleanupObservers = null;
       toolbar?.unmount();
       toolbar = null;
+      popupResult = null;
       mounted = false;
       ++toolbarMountToken;
     }
@@ -346,6 +362,12 @@ export default defineContentScript({
     const hostname = safeHostname(window.location.href);
     let triggerMode = settings?.triggerMode ?? 'auto';
     let currentOverride = resolveSiteOverride(hostname, settings?.siteOverrides ?? {});
+
+    function restorableDraftCount(snapshot: DraftSnapshot | null = currentDraft): number | null {
+      if (!snapshot) return null;
+      const n = countRestorableDraftFields(document, snapshot.fields);
+      return n > 0 ? n : null;
+    }
 
     async function runGate(): Promise<{
       show: boolean;
@@ -365,7 +387,8 @@ export default defineContentScript({
 
       const [snapshot, activeResume, memEntries] = await pending;
       currentDraft = snapshot;
-      const hasDraft = !!snapshot;
+      const restorable = snapshot ? countRestorableDraftFields(document, snapshot.fields) : 0;
+      const hasDraft = restorable > 0;
       const hasMemory = memEntries.length > 0;
       const profileHasData = activeResume ? countFields(activeResume).filled > 0 : false;
       const gateInput = {
@@ -381,7 +404,7 @@ export default defineContentScript({
         show: resolveVisibility(gateInput),
         reason: visibilityReason(gateInput),
         hasDraft,
-        draftCount: snapshot?.fields.length ?? 0,
+        draftCount: restorable,
         fieldCount: resumeFieldCount,
       };
     }
@@ -391,15 +414,8 @@ export default defineContentScript({
       try {
         const snapshot = await getDraft(url);
         currentDraft = snapshot;
-        if (snapshot) {
-          if (!mounted) {
-            await ensureMounted(snapshot.fields.length);
-          } else {
-            toolbar?.setDraftCount(snapshot.fields.length);
-          }
-        } else {
-          toolbar?.setDraftCount(null);
-        }
+        if (!mounted) return;
+        toolbar?.setDraftCount(restorableDraftCount(snapshot));
       } catch { /* ignore */ }
     }
 
@@ -407,7 +423,7 @@ export default defineContentScript({
     const gate = pageHasForm
       ? await runGate()
       : { show: false, hasDraft: false, draftCount: 0, fieldCount: 0, reason: 'few-fields' as VisibilityReason };
-    const shouldAutoShow = gate.show || gate.hasDraft;
+    const shouldAutoShow = gate.show;
 
     const storageListener = (
       changes: Record<string, chrome.storage.StorageChange>,
@@ -422,20 +438,22 @@ export default defineContentScript({
         currentOverride = resolveSiteOverride(hostname, next.siteOverrides);
         triggerMode = next.triggerMode;
         skipSensitive = next.skipSensitive;
+        autoDraft = next.autoDraft;
+        if (!autoDraft) clearTimeout(autoDraftTimer);
 
-        if (currentOverride === 'never' && !currentDraft) {
+        if (currentOverride === 'never') {
           teardownToolbar();
           return;
         }
         if (mounted) return;
         if (currentOverride === 'always') {
-          ensureMounted(currentDraft?.fields.length ?? null).catch(() => { /* ignore */ });
+          ensureMounted(restorableDraftCount()).catch(() => { /* ignore */ });
           return;
         }
         if (triggerMode === 'auto') {
           runGate()
             .then(async (g) => {
-              if (!g.show && !g.hasDraft) return;
+              if (!g.show) return;
               await ensureMounted(g.hasDraft ? g.draftCount : null);
             })
             .catch(() => { /* ignore */ });
@@ -444,15 +462,23 @@ export default defineContentScript({
     };
 
     const onUserFormEdit = (e: Event) => {
-      if (programmaticFill || !e.isTrusted) return;
+      if (programmaticFill || !e.isTrusted || !mounted || currentOverride === 'never') return;
       const target = e.target;
       if (!(target instanceof HTMLElement)) return;
       if (!target.matches(FORM_SELECTOR)) return;
+      if (
+        target.getAttribute('type')?.toLowerCase() === 'search'
+        || target.getAttribute('role') === 'searchbox'
+      ) {
+        return;
+      }
       pageDirty = true;
       toolbar?.setDirty(true);
+      if (!autoDraft) return;
       clearTimeout(autoDraftTimer);
       autoDraftTimer = setTimeout(() => {
-        const { fields } = serializeFields(document, { skipSensitive });
+        if (!mounted || !autoDraft || currentOverride === 'never') return;
+        const { fields } = serializeFields(document, { skipSensitive, nonEmptyOnly: true });
         if (fields.length === 0) return;
         const url = normalizeUrlForDraft(window.location.href);
         saveDraft(url, fields)
@@ -463,7 +489,7 @@ export default defineContentScript({
     document.addEventListener('input', onUserFormEdit, true);
     document.addEventListener('change', onUserFormEdit, true);
 
-    async function ensureMounted(initialDraftCount: number | null = currentDraft?.fields.length ?? null): Promise<void> {
+    async function ensureMounted(initialDraftCount: number | null = restorableDraftCount()): Promise<void> {
       if (mounted) {
         if (initialDraftCount !== null) toolbar?.setDraftCount(initialDraftCount);
         return;
@@ -500,6 +526,7 @@ export default defineContentScript({
       cleanupObservers = observeFormChanges(ctx, handleFill, () => {
         pageDirty = false;
         toolbar?.setDirty(false);
+        popupResult = null;
         toolbar?.setFillResult(null);
         syncDraftToCapsule().catch(() => { /* ignore */ });
       });
@@ -518,7 +545,7 @@ export default defineContentScript({
           attempts += 1;
           runGate()
             .then((g) => {
-              if (g.show || g.hasDraft) return ensureMounted(g.hasDraft ? g.draftCount : null);
+              if (g.show) return ensureMounted(g.hasDraft ? g.draftCount : null);
             })
             .catch(() => { /* ignore */ });
         }, 600);
@@ -540,14 +567,14 @@ export default defineContentScript({
         () => {
           runGate()
             .then((g) => {
-              if (g.show || g.hasDraft) return ensureMounted(g.hasDraft ? g.draftCount : null);
+              if (g.show) return ensureMounted(g.hasDraft ? g.draftCount : null);
             })
             .catch(() => { /* ignore */ });
         },
         () => {
           runGate()
             .then((g) => {
-              if (g.show || g.hasDraft) return ensureMounted(g.hasDraft ? g.draftCount : null);
+              if (g.show) return ensureMounted(g.hasDraft ? g.draftCount : null);
             })
             .catch(() => { /* ignore */ });
         },
@@ -573,46 +600,18 @@ export default defineContentScript({
         (async () => {
           await ensureMounted();
           const result = await handleFill();
+          popupResult = result;
           toolbar?.setFillResult(result);
-          const attentionItems = result.items
-            .map((item, idx) => ({ item, idx }))
-            .filter(({ item }) => item.status === 'uncertain' || item.status === 'empty')
-            .slice(0, 6)
-            .map(({ item, idx }) => ({
-              index: idx,
-              label: item.label || item.resumePath || '',
-              status: item.status as 'uncertain' | 'empty',
-              resumePath: item.resumePath || '',
-              canLocate: Boolean(item.element),
-            }));
-          sendResponse({
-            ok: true,
-            data: {
-              filled: result.filled,
-              uncertain: result.uncertain,
-              empty: result.empty,
-              unrecognized: result.unrecognized,
-              attentionItems,
-            },
-          });
+          sendResponse({ ok: true, data: summarizeFill(result) });
         })().catch(() => sendResponse({ ok: false }));
         return true;
       }
       if (message?.type === 'LOCATE_FIELD') {
         const idx = message.index;
-        const el = typeof idx === 'number' ? lastFillResult?.items[idx]?.element : undefined;
-        if (el) {
-          if (typeof el.scrollIntoView === 'function') {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-          const focusable = el as HTMLElement;
-          if (typeof focusable.focus === 'function') {
-            focusable.focus({ preventScroll: true });
-          }
-          sendResponse({ ok: true });
-        } else {
-          sendResponse({ ok: false });
-        }
+        const el = typeof idx === 'number' ? popupResult?.items[idx]?.element : undefined;
+        const ok = locateField(el);
+        if (ok) toolbar?.closeResult();
+        sendResponse({ ok });
         return true;
       }
       if (message?.type === 'TRIGGER_SAVE') {
@@ -651,18 +650,23 @@ export default defineContentScript({
       }
       if (message?.type === 'GET_VISIBILITY') {
         runGate()
-          .then((g) =>
+          .then((g) => {
+            const filledCount = serializeFields(document, {
+              skipSensitive,
+              nonEmptyOnly: true,
+            }).fields.length;
             sendResponse({
               ok: true,
               data: {
                 reason: g.reason,
                 fieldCount: g.fieldCount,
+                filledCount,
                 hasDraft: g.hasDraft,
                 draftCount: g.draftCount,
                 isDirty: pageDirty,
               },
-            }),
-          )
+            });
+          })
           .catch(() => sendResponse({ ok: false }));
         return true;
       }

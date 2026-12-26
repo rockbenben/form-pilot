@@ -1,30 +1,25 @@
 import React, { useState } from 'react';
-import { importBackupFile, importErrorKey } from '@/lib/import/import-file';
 import { useI18n } from '@/lib/i18n';
 import Dialog from './Dialog';
 import DropImportZone from './DropImportZone';
 
 interface Props {
   onClose: () => void;
-  onImported: () => void;
+  onImport: (file: File) => Promise<string | null>;
 }
 
-export default function ImportDialog({ onClose, onImported }: Props) {
+export default function ImportDialog({ onClose, onImport }: Props) {
   const { t } = useI18n();
-  const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   async function handleFile(file: File) {
     setLoading(true);
-    setStatus('');
     setError('');
     try {
-      const res = await importBackupFile(file);
-      setStatus(`${t('import.success.json')}: "${res.fileName}"`);
-      onImported();
-    } catch (err) {
-      setError(t(importErrorKey(err)));
+      const message = await onImport(file);
+      if (message) setError(message);
+      else onClose();
     } finally {
       setLoading(false);
     }
@@ -40,9 +35,7 @@ export default function ImportDialog({ onClose, onImported }: Props) {
         <button
           type="button"
           onClick={onClose}
-          className={`fp-focus px-4 py-1.5 rounded-full text-xs font-medium transition-colors ${
-            status ? 'bg-primary text-on-primary hover:bg-primary-hover' : 'text-ink hover:bg-fill'
-          }`}
+          className="fp-focus px-4 py-1.5 rounded-full text-xs font-medium text-ink hover:bg-fill transition-colors"
         >
           {t('import.close')}
         </button>
@@ -57,9 +50,6 @@ export default function ImportDialog({ onClose, onImported }: Props) {
           error={error}
           onFile={(f) => { void handleFile(f); }}
         />
-        {status && (
-          <p className="text-xs text-success bg-success-bg rounded-xl px-3 py-2 break-words">{status}</p>
-        )}
       </div>
     </Dialog>
   );

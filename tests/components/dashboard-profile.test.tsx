@@ -49,7 +49,10 @@ function nameField() {
 }
 
 function editName(value: string) {
-  const input = nameField();
+  editInput(nameField(), value);
+}
+
+function editInput(input: HTMLInputElement, value: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
@@ -60,6 +63,29 @@ async function switchFromAnotherView(id: string) {
     listener({ [KEY_ACTIVE_RESUME_ID]: { newValue: id } }, 'local');
   }
 }
+
+it('names the first profile in the saved language on startup', async () => {
+  await chrome.storage.local.set({ 'formpilot:locale': 'zh_CN' });
+  await act(async () => root.render(<Dashboard />));
+
+  expect((await listResumes()).map((resume) => resume.meta.name)).toEqual(['资料']);
+});
+
+it('uses the newly selected language for later profiles without renaming the first', async () => {
+  window.history.replaceState(null, '', '#settings');
+  await act(async () => root.render(<Dashboard />));
+  const language = host.querySelector<HTMLSelectElement>('#fp-lang-select')!;
+  await act(async () => {
+    language.value = 'zh_CN';
+    language.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
+  const zh = makeT('zh_CN');
+  act(() => host.querySelector<HTMLButtonElement>(`[aria-label="${zh('popup.switchProfile')}"]`)!.click());
+  const create = [...host.querySelectorAll('button')].find((item) => item.textContent === zh('resume.new'))!;
+  await act(async () => create.click());
+  expect((await listResumes()).map((resume) => resume.meta.name)).toEqual(['Profile', '资料 2']);
+});
 
 it('opens the JSON backup file picker before the active profile has loaded', async () => {
   const profile = await createResume('Empty');
@@ -287,4 +313,134 @@ it('renders a v1.2 profile missing workStartDate/currentSalary and persists edit
   expect(saved?.basic.name).toBe('王芳芳');
   expect(saved?.basic.phone[0].value).toBe('13800001111');
   expect(saved?.basic.workStartDate).toBe('');
+});
+
+it('auto-closes ImportDialog on valid JSON import and keeps it open with an error on invalid file', async () => {
+  const existing = await createResume('Initial');
+  await setActiveResumeId(existing.meta.id);
+  await act(async () => root.render(<Dashboard />));
+
+  const openImportBtn = [...host.querySelectorAll('button')].find(
+    (b) => b.textContent?.trim() === t('dashboard.import'),
+  )!;
+  act(() => openImportBtn.click());
+  expect(host.querySelector('[role="dialog"]')).toBeTruthy();
+
+  const fileInput = () =>
+    host.querySelector<HTMLInputElement>('[role="dialog"] input[type="file"]')!;
+
+  // Invalid file keeps dialog open and displays error alert
+  const badFile = new File(['{invalid json'], 'broken.json', { type: 'application/json' });
+  await act(async () => {
+    Object.defineProperty(fileInput(), 'files', { value: [badFile], configurable: true });
+    fileInput().dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(host.querySelector('[role="dialog"]')).toBeTruthy();
+  expect(host.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain(
+    t('import.error.json'),
+  );
+
+  // Valid JSON file closes dialog automatically and shows imported profile
+  const validPayload = JSON.stringify({
+    meta: { name: 'Imported Profile' },
+    basic: { name: 'Imported Alice' },
+  });
+  const goodFile = new File([validPayload], 'profile.json', { type: 'application/json' });
+  await act(async () => {
+    Object.defineProperty(fileInput(), 'files', { value: [goodFile], configurable: true });
+    fileInput().dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(nameField().value).toBe('Imported Alice');
+});
+
+it('keeps setup in place through contact edits and saves the three fields to the same profile', async () => {
+  vi.useFakeTimers();
+  await act(async () => root.render(<Dashboard />));
+  const guide = host.querySelector('h1');
+  expect(guide?.textContent).toBe(t('dashboard.onboarding.title'));
+
+  for (const [id, value] of [['name', 'Ana'], ['phone', '13800138000'], ['email', 'ana@example.com']]) {
+    const step = host.querySelector<HTMLButtonElement>(`[aria-controls="basic-${id}"]`)!;
+    act(() => step.click());
+    const field = document.activeElement as HTMLInputElement;
+    expect(field.id).toBe(`basic-${id}`);
+    act(() => editInput(field, value));
+    await act(async () => field.blur());
+    expect(host.querySelector('h1')).toBe(guide);
+  }
+
+  expect(host.textContent).toContain(t('dashboard.moreFields.summary', { filled: 3, total: 3 }));
+  const [saved] = await listResumes();
+  expect(saved.basic.name).toBe('Ana');
+  expect(saved.basic.phone[0].value).toBe('13800138000');
+  expect(saved.basic.email[0].value).toBe('ana@example.com');
+  await act(async () => root.render(<Dashboard key="reopen" />));
+  expect(host.textContent).not.toContain(t('dashboard.onboarding.title'));
+  expect(nameField().value).toBe('Ana');
+});
+
+it('reveals deep links after initial loading and keeps an empty project open for undo', async () => {
+  window.history.replaceState(null, '', '#skills');
+  await act(async () => root.render(<Dashboard />));
+  expect(document.activeElement?.id).toBe('section-skills');
+  const projects = [...host.querySelectorAll('aside nav button')].find((b) => b.textContent === t('projects.title'))!;
+  act(() => (projects as HTMLButtonElement).click());
+  expect(document.activeElement?.id).toBe('section-projects');
+  const section = host.querySelector('#section-projects')!;
+  act(() => section.querySelector('button')!.click());
+  expect(document.activeElement).toBe(section.querySelector('input'));
+  act(() => section.querySelector<HTMLButtonElement>(`[title="${t('array.delete')}"]`)!.click());
+  expect(section.isConnected).toBe(true);
+  expect(section.textContent).toContain(t('dialog.undo'));
+
+  const select = host.querySelector<HTMLSelectElement>(`select[aria-label="${t('dashboard.sections')}"]`)!;
+  act(() => {
+    select.value = 'jobPreference';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(document.activeElement?.id).toBe('section-jobPreference');
+});
+
+it('shows a retry action and recovers a failed contact write without losing a pending scalar edit', async () => {
+  vi.useFakeTimers();
+  await act(async () => root.render(<Dashboard />));
+  const storage = vi.spyOn(chrome.storage.local, 'set');
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    act(() => editName('Ana'));
+    const phone = host.querySelector<HTMLInputElement>('#basic-phone')!;
+    act(() => {
+      phone.focus();
+      editInput(phone, '13800138000');
+    });
+    storage.mockRejectedValueOnce(new Error('Temporary failure'));
+    await act(async () => phone.blur());
+    expect(nameField().value).toBe('Ana');
+    expect(host.textContent).toContain(t('status.saveFailed'));
+    const retry = host.querySelector<HTMLElement>('[role="alert"]')!.closest('button')!;
+    await act(async () => retry.click());
+    const [saved] = await listResumes();
+    expect(saved.basic.name).toBe('Ana');
+    expect(saved.basic.phone.map((item) => item.value)).toEqual(['13800138000']);
+    expect(host.querySelector<HTMLInputElement>('#basic-phone')?.value).toBe('13800138000');
+    expect(host.textContent).not.toContain(t('status.saveFailed'));
+  } finally {
+    storage.mockRestore();
+    error.mockRestore();
+  }
+});
+
+it('flushes edits on the save shortcut and when leaving before the debounce fires', async () => {
+  vi.useFakeTimers();
+  await act(async () => root.render(<Dashboard />));
+  act(() => editName('Shortcut'));
+  const shortcut = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+  await act(async () => { window.dispatchEvent(shortcut); });
+  expect(shortcut.defaultPrevented).toBe(true);
+  expect((await listResumes())[0].basic.name).toBe('Shortcut');
+  act(() => editName('Leaving'));
+  await act(async () => { window.dispatchEvent(new Event('pagehide')); });
+  expect((await listResumes())[0].basic.name).toBe('Leaving');
 });

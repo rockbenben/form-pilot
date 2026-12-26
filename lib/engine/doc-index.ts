@@ -311,12 +311,57 @@ export function computeSignatureIndexed(el: Element, index: DocumentIndex, rawLa
   return hashSignatureParts(labelText, placeholder, aria);
 }
 
-export function buildSelectorIndexed(el: Element, index: DocumentIndex): string {
+function nthOfTypeInParent(el: Element): number {
+  let n = 1;
+  let sib = el.previousElementSibling;
+  while (sib) {
+    if (sib.tagName === el.tagName) n += 1;
+    sib = sib.previousElementSibling;
+  }
+  return n;
+}
+
+export function buildSelectorIndexed(el: Element, _index?: DocumentIndex): string {
   const id = el.getAttribute('id');
   if (id) return `#${cssEscape(id)}`;
+
+  const doc = el.ownerDocument;
   const tag = el.tagName.toLowerCase();
-  const type = el.getAttribute('type');
-  const base = type ? `${tag}[type="${type}"]` : tag;
-  const n = index.tagTypeOrdinal.get(el) ?? 1;
-  return `${base}:nth-of-type(${n})`;
+  const name = el.getAttribute('name');
+  if (name && (tag === 'input' || tag === 'select' || tag === 'textarea')) {
+    const type = tag === 'input' ? el.getAttribute('type') : null;
+    const isRadio = tag === 'input' && (type ?? '').toLowerCase() === 'radio';
+    const val = isRadio ? el.getAttribute('value') : null;
+    const sel = isRadio && val !== null
+      ? `input[type="radio"][name="${cssEscape(name)}"][value="${cssEscape(val)}"]`
+      : `${tag}[name="${cssEscape(name)}"]`;
+    try {
+      if (doc && doc.querySelectorAll(sel).length === 1) return sel;
+    } catch { /* fall through to structural path */ }
+  }
+
+  const parts: string[] = [];
+  let cur: Element | null = el;
+  for (let depth = 0; depth < 20 && cur && cur.tagName !== 'HTML'; depth++) {
+    if (cur.tagName === 'BODY') {
+      parts.unshift('body');
+      break;
+    }
+    const curId = cur.getAttribute('id');
+    if (curId && cur !== el) {
+      parts.unshift(`#${cssEscape(curId)}`);
+      break;
+    }
+    const curTag = cur.tagName.toLowerCase();
+    const n = nthOfTypeInParent(cur);
+    if (cur === el && curTag === 'input') {
+      const type = cur.getAttribute('type');
+      const typeAttr = type ? `[type="${cssEscape(type)}"]` : '';
+      parts.unshift(`${curTag}${typeAttr}:nth-of-type(${n})`);
+    } else {
+      parts.unshift(`${curTag}:nth-of-type(${n})`);
+    }
+    cur = cur.parentElement;
+  }
+  return parts.join(' > ');
 }

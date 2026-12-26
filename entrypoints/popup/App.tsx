@@ -2,14 +2,17 @@ import './style.css';
 import React, { useEffect, useState } from 'react';
 import type { Resume } from '@/lib/storage/types';
 import {
+  createResume,
+  deleteResume,
   listResumes,
   resolveActiveResume,
   setActiveResumeId,
 } from '@/lib/storage/resume-store';
-import { I18nContext, useI18nProvider } from '@/lib/i18n';
+import { I18nProvider, useI18n } from '@/lib/i18n';
 import { countFields } from '@/lib/storage/resume-utils';
 import { getSettings, updateSettings } from '@/lib/storage/settings-store';
 import { resolveSiteOverride, resolveSiteOverrideKey, safeHostname } from '@/lib/capture/domain-match';
+import { groupReview, type FillSummary } from '@/lib/ui/fill-review';
 import { STATUS_COLORS } from '@/lib/ui/field-status';
 import { outcomeFrom, type Outcome } from '@/lib/ui/message-outcome';
 import { sectionForResumePath } from '@/lib/ui/resume-section';
@@ -20,6 +23,8 @@ import {
   BoltIcon,
   BookmarkIcon,
   CheckIcon,
+  EditIcon,
+  GlobeIcon,
   LocateIcon,
   SettingsIcon,
   UndoIcon,
@@ -30,31 +35,37 @@ function openDashboard(hash?: string) {
   chrome.tabs.create({ url });
 }
 
-interface AttentionItem {
-  index: number;
-  label: string;
-  status: 'uncertain' | 'empty';
-  resumePath: string;
-  canLocate: boolean;
-}
+type PageState = 'connected' | 'needs-refresh' | 'unsupported';
+type TabUrlKind = 'http' | 'unsupported' | 'unknown';
 
-interface FillSummary {
-  filled: number;
-  uncertain: number;
-  empty: number;
-  unrecognized: number;
-  attentionItems?: AttentionItem[];
+export function classifyTabUrl(url: string | undefined): TabUrlKind {
+  if (!url) return 'unknown';
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return 'unsupported';
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'chromewebstore.google.com' || host === 'addons.mozilla.org') return 'unsupported';
+    if (host === 'chrome.google.com' && parsed.pathname.startsWith('/webstore')) return 'unsupported';
+    if (host === 'microsoftedge.microsoft.com' && parsed.pathname.startsWith('/addons')) return 'unsupported';
+    return 'http';
+  } catch {
+    return 'unsupported';
+  }
 }
 
 interface SaveFeedback extends Outcome {
   canSyncProfile?: boolean;
+  info?: boolean;
 }
 
 export default function App() {
-  const i18n = useI18nProvider();
-  const { t } = i18n;
+  return <I18nProvider><Popup /></I18nProvider>;
+}
+
+function Popup() {
+  const { t } = useI18n();
   const [resumes, setResumes] = useState<Resume[]>([]);
-  const [activeResume, setActiveResume] = useState<Resume | null>(null);
+  const [activeResume, setActiveResume] = useState<Resume | null>();
   const [switching, setSwitching] = useState(false);
   const [filling, setFilling] = useState(false);
   const [fillResult, setFillResult] = useState<FillSummary | null>(null);
@@ -63,11 +74,18 @@ export default function App() {
   const [saveOutcome, setSaveOutcome] = useState<SaveFeedback | null>(null);
   const [disabledDomain, setDisabledDomain] = useState<string | null>(null);
   const [fieldCount, setFieldCount] = useState(0);
+  const [filledCount, setFilledCount] = useState(0);
   const [draftCount, setDraftCount] = useState(0);
+  const [pageDirty, setPageDirty] = useState(false);
+  const [visChecked, setVisChecked] = useState(false);
+  const [pageState, setPageState] = useState<PageState>('connected');
+  const [tabUrlKind, setTabUrlKind] = useState<TabUrlKind>('unknown');
+  const [activeTabId, setActiveTabId] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState('');
 
-  const profileBusy = switching || filling || saving === 'writeback';
+  const profileBusy = switching || filling || saving !== null || importing;
 
   useEffect(() => {
     async function init() {
@@ -79,16 +97,31 @@ export default function App() {
       setActiveResume(resolved);
 
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const urlKind = classifyTabUrl(tab?.url);
+      setTabUrlKind(urlKind);
+      setActiveTabId(tab?.id ?? null);
+
+      if (urlKind === 'unsupported') {
+        setPageState('unsupported');
+        return;
+      }
+
       const host = safeHostname(tab?.url ?? '');
       if (tab?.id != null) {
         const vis = await chrome.tabs
           .sendMessage(tab.id, { type: 'GET_VISIBILITY' })
           .catch(() => null);
         if (vis?.ok && vis.data) {
+          setPageState('connected');
+          setVisChecked(true);
           if (typeof vis.data.fieldCount === 'number') setFieldCount(vis.data.fieldCount);
+          if (typeof vis.data.filledCount === 'number') setFilledCount(vis.data.filledCount);
           if (vis.data.hasDraft && typeof vis.data.draftCount === 'number') {
             setDraftCount(vis.data.draftCount);
           }
+          if (typeof vis.data.isDirty === 'boolean') setPageDirty(vis.data.isDirty);
+        } else if (urlKind === 'http') {
+          setPageState('needs-refresh');
         }
       }
       if (host) {
@@ -96,8 +129,40 @@ export default function App() {
         if (resolveSiteOverride(host, s.siteOverrides) === 'never') setDisabledDomain(host);
       }
     }
-    init();
+    void init().catch(() => {
+      setActiveResume((previous) => previous ?? null);
+      setSaveOutcome({ text: t('section.error.title'), kind: 'error', retry: () => window.location.reload() });
+    });
   }, []);
+
+  async function handleRefreshTab() {
+    if (activeTabId == null || refreshing) return;
+    setRefreshing(true);
+    try {
+      await chrome.tabs.reload(activeTabId);
+      window.close();
+    } catch {
+      setRefreshing(false);
+    }
+  }
+
+  function handleConnectionFailure(fallbackRetry: () => void, target: 'fill' | 'save') {
+    if (tabUrlKind === 'unsupported') {
+      setFillOutcome(null);
+      setSaveOutcome(null);
+      setPageState('unsupported');
+      return;
+    }
+    if (tabUrlKind === 'http') {
+      setFillOutcome(null);
+      setSaveOutcome(null);
+      setPageState('needs-refresh');
+      return;
+    }
+    const err: Outcome = { text: t('popup.fill.error'), kind: 'error', retry: fallbackRetry };
+    if (target === 'fill') setFillOutcome(err);
+    else setSaveOutcome(err);
+  }
 
   async function handleSwitchResume(id: string) {
     if (profileBusy || id === activeResume?.meta.id) return;
@@ -107,6 +172,7 @@ export default function App() {
     try {
       await setActiveResumeId(id);
       setActiveResume(next);
+      setImportError('');
       setFillResult(null);
       setFillOutcome(null);
       setSaveOutcome(null);
@@ -128,6 +194,7 @@ export default function App() {
   }
 
   async function handleImportFile(file: File) {
+    if (profileBusy) return;
     setImporting(true);
     setImportError('');
     try {
@@ -156,7 +223,7 @@ export default function App() {
       setFillResult(res.data as FillSummary);
       setDraftCount(0);
     } catch {
-      setFillOutcome({ text: t('popup.fill.error'), kind: 'error', retry: handleFill });
+      handleConnectionFailure(handleFill, 'fill');
     } finally {
       setFilling(false);
     }
@@ -178,7 +245,7 @@ export default function App() {
       setDraftCount(0);
       setSaveOutcome({ text: String(res.msg || ''), kind: 'ok' });
     } catch {
-      setFillOutcome({ text: t('popup.fill.error'), kind: 'error', retry: handleRestoreDraft });
+      handleConnectionFailure(handleRestoreDraft, 'fill');
     } finally {
       setFilling(false);
     }
@@ -188,27 +255,76 @@ export default function App() {
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (tab?.id != null) {
-        await chrome.tabs.sendMessage(tab.id, { type: 'LOCATE_FIELD', index });
+        const response = await chrome.tabs.sendMessage(tab.id, { type: 'LOCATE_FIELD', index });
+        if (response?.ok) window.close();
       }
-    } catch { /* ignore */ }
+    } catch {
+      handleConnectionFailure(() => handleLocate(index), 'fill');
+    }
   }
 
   async function handleRemember() {
-    if (saving || profileBusy) return;
+    if (profileBusy) return;
     setSaving('smart');
     setSaveOutcome(null);
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (tab?.id == null) throw new Error('no tab');
       const res = await chrome.tabs.sendMessage(tab.id, { type: 'TRIGGER_SAVE', save: 'smart' });
+      if (res?.empty && typeof res.msg === 'string') {
+        setSaveOutcome({ text: res.msg, kind: 'ok', info: true });
+        return;
+      }
       const outcome = outcomeFrom(res, t, 'popup.save.error');
       if (outcome && outcome.kind === 'error') {
         setSaveOutcome({ ...outcome, retry: handleRemember });
       } else if (outcome) {
+        setPageDirty(false);
         setSaveOutcome({ ...outcome, canSyncProfile: Boolean(res?.canSyncProfile && activeResume) });
       }
     } catch {
-      setSaveOutcome({ text: t('popup.fill.error'), kind: 'error', retry: handleRemember });
+      handleConnectionFailure(handleRemember, 'save');
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function handleSyncFromPage() {
+    if (profileBusy) return;
+    setSaving('writeback');
+    setSaveOutcome(null);
+    let createdId: string | null = null;
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab?.id == null) throw new Error('no tab');
+      let resumeId = activeResume?.meta.id ?? null;
+      if (!resumeId) {
+        const created = await createResume(t('resume.default'));
+        createdId = created.meta.id;
+        await setActiveResumeId(created.meta.id);
+        resumeId = created.meta.id;
+      }
+      const res = await chrome.tabs.sendMessage(tab.id, {
+        type: 'TRIGGER_SAVE',
+        save: 'writeback',
+        resumeId,
+      });
+      if (!res?.ok) {
+        if (createdId) {
+          await deleteResume(createdId);
+          createdId = null;
+        }
+        const outcome = outcomeFrom(res, t, 'popup.save.error');
+        setSaveOutcome(outcome ? { ...outcome, retry: handleSyncFromPage } : { text: t('popup.save.error'), kind: 'error', retry: handleSyncFromPage });
+        return;
+      }
+      const [all, resolved] = await Promise.all([listResumes(), resolveActiveResume()]);
+      setResumes(all);
+      setActiveResume(resolved);
+      setSaveOutcome(outcomeFrom(res, t, 'popup.save.error'));
+    } catch {
+      if (createdId) await deleteResume(createdId).catch(() => {});
+      handleConnectionFailure(handleSyncFromPage, 'save');
     } finally {
       setSaving(null);
     }
@@ -216,7 +332,7 @@ export default function App() {
 
   async function handleSyncProfile() {
     const resumeId = activeResume?.meta.id;
-    if (saving || profileBusy || !resumeId) return;
+    if (profileBusy || !resumeId) return;
     setSaving('writeback');
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -229,24 +345,31 @@ export default function App() {
       const outcome = outcomeFrom(res, t, 'popup.save.error');
       setSaveOutcome(outcome && outcome.kind === 'error' ? { ...outcome, retry: handleSyncProfile } : outcome);
     } catch {
-      setSaveOutcome({ text: t('popup.fill.error'), kind: 'error', retry: handleSyncProfile });
+      handleConnectionFailure(handleSyncProfile, 'save');
     } finally {
       setSaving(null);
     }
   }
 
+  if (activeResume === undefined) return null;
+
   const stats = activeResume ? countFields(activeResume) : null;
   const isEmpty = !stats || stats.filled === 0;
+  const canSyncFromPage = pageState === 'connected' && fieldCount > 0 && filledCount > 0;
+  const primaryAction = 'fp-focus w-full min-h-11 px-4 py-2 rounded-xl text-sm font-semibold transition-colors bg-primary hover:bg-primary-hover text-on-primary shadow-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-70 disabled:cursor-wait';
   const attention = fillResult ? fillResult.uncertain + fillResult.empty : 0;
   const resultTotal = fillResult ? fillResult.filled + fillResult.uncertain + fillResult.empty : 0;
   const attentionItems = fillResult?.attentionItems ?? [];
-  const firstMissingPath = attentionItems.find((i) => i.status === 'empty')?.resumePath ?? '';
+  const groups = groupReview(attentionItems);
+  const firstMissingPath = attentionItems.find((item) => item.status === 'empty')?.resumePath ?? '';
+  const showRememberInFooter = !isEmpty && pageState === 'connected';
+  const rememberEmphasized = pageDirty || filledCount > 0;
 
   return (
-    <I18nContext.Provider value={i18n}>
+    <>
       <div className="w-[300px] bg-canvas text-ink flex flex-col">
         <div className="px-3.5 py-2.5 border-b border-line flex items-center justify-between gap-2">
-          {!isEmpty && activeResume ? (
+          {activeResume && (!isEmpty || resumes.length > 1) ? (
             resumes.length > 1 ? (
               <select
                 aria-label={t('popup.switchProfile')}
@@ -271,7 +394,10 @@ export default function App() {
               </button>
             )
           ) : (
-            <span className="text-sm font-bold tracking-tight text-ink">{t('app.name')}</span>
+            <span className="inline-flex items-center gap-2 text-sm font-bold tracking-tight text-ink">
+              <img src="/icon/48.png" width={22} height={22} alt="" />
+              {t('app.name')}
+            </span>
           )}
 
           <button
@@ -287,23 +413,71 @@ export default function App() {
 
         <div className="p-3.5">
           {isEmpty ? (
-            <>
+            <div className="flex flex-col gap-3 [overflow-wrap:anywhere]">
+              <div>
+                <h1 className="text-base font-semibold">{t('dashboard.onboarding.title')}</h1>
+                <p className="mt-1 text-xs leading-relaxed text-ink2">{t('popup.hint.firstTime')}</p>
+              </div>
+              {canSyncFromPage && (
+                <button
+                  type="button"
+                  onClick={handleSyncFromPage}
+                  disabled={profileBusy}
+                  className={primaryAction}
+                >
+                  <BookmarkIcon size={15} />
+                  <span>{saving === 'writeback' ? t('status.saving') : t('popup.syncFromPage')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openDashboard('basic')}
+                disabled={profileBusy}
+                className={canSyncFromPage
+                  ? 'fp-focus w-full py-2 rounded-lg text-xs font-semibold text-link hover:bg-tint transition-colors inline-flex items-center justify-center gap-1.5 disabled:opacity-70 disabled:cursor-wait'
+                  : primaryAction}
+              >
+                <EditIcon size={15} />
+                <span>{t('popup.manualEntry')}</span>
+              </button>
               <DropImportZone
                 variant="compact"
-                loading={importing}
+                loading={profileBusy}
                 title={importing ? t('import.parsing') : t('popup.dropHint')}
                 subtitle={t('popup.localOnly')}
                 error={importError}
                 onFile={(f) => { void handleImportFile(f); }}
               />
+            </div>
+          ) : pageState === 'unsupported' ? (
+            <div className="rounded-xl border border-line bg-sunken/60 p-3.5 text-center">
+              <div className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-fill text-ink2 mb-2">
+                <GlobeIcon size={16} />
+              </div>
+              <div className="text-sm font-semibold text-ink">{t('popup.page.unsupported.title')}</div>
+              <p className="mt-1 text-xs text-ink2 leading-relaxed">{t('popup.page.unsupported.desc')}</p>
               <button
                 type="button"
-                onClick={() => openDashboard('basic')}
-                className="fp-focus mt-3 w-full py-1.5 rounded-lg text-xs font-medium text-ink2 hover:text-link hover:bg-sunken transition-colors"
+                onClick={() => openDashboard()}
+                className="fp-focus mt-3 w-full h-9 px-3 rounded-lg text-xs font-semibold bg-canvas border border-line text-ink hover:bg-fill transition-colors"
               >
-                {t('popup.manualEntry')}
+                {t('popup.manage')}
               </button>
-            </>
+            </div>
+          ) : pageState === 'needs-refresh' ? (
+            <div className="rounded-xl border border-line bg-sunken/60 p-3.5">
+              <div className="text-sm font-semibold text-ink">{t('popup.page.needsRefresh.title')}</div>
+              <p className="mt-1 text-xs text-ink2 leading-relaxed">{t('popup.page.needsRefresh.desc')}</p>
+              <button
+                type="button"
+                onClick={handleRefreshTab}
+                disabled={refreshing || activeTabId == null}
+                className="fp-focus mt-3 w-full h-10 px-4 rounded-xl text-sm font-semibold bg-primary hover:bg-primary-hover text-on-primary shadow-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-70"
+              >
+                <UndoIcon size={14} />
+                <span>{t('popup.page.refresh')}</span>
+              </button>
+            </div>
           ) : fillResult ? (
             <div>
               <div className="flex items-center justify-between gap-2">
@@ -325,38 +499,43 @@ export default function App() {
                   type="button"
                   onClick={handleFill}
                   disabled={profileBusy}
-                  className="fp-focus px-2 py-1 rounded-lg text-xs font-medium text-link hover:bg-tint transition-colors shrink-0"
+                  className="fp-focus px-2 py-1 rounded-lg text-xs font-medium text-link hover:bg-tint transition-colors max-w-1/2"
                 >
                   {t('popup.refill')}
                 </button>
               </div>
 
               {attentionItems.length > 0 && (
-                <div className="mt-2.5 rounded-lg border border-line bg-sunken/60 divide-y divide-line overflow-hidden">
-                  {attentionItems.map((item) => {
-                    const Icon = STATUS_ICON[item.status];
+                <div className="mt-2.5 max-h-[226px] overflow-y-auto overscroll-contain scroll-pt-8 rounded-lg border border-line">
+                  {groups.map(({ status, title, items }) => {
+                    const Icon = STATUS_ICON[status];
                     return (
-                      <button
-                        key={item.index}
-                        type="button"
-                        onClick={() =>
-                          item.canLocate
-                            ? handleLocate(item.index)
-                            : openDashboard(sectionForResumePath(item.resumePath))
-                        }
-                        title={t('bubble.locate')}
-                        className="fp-focus w-full px-2.5 py-2 flex items-center gap-2 text-xs text-start hover:bg-canvas transition-colors"
-                      >
-                        <span style={{ color: STATUS_COLORS[item.status] }} className="inline-flex shrink-0">
+                      <section key={status}>
+                        <h3 className="sticky top-0 flex items-center gap-1.5 bg-sunken px-2.5 py-1.5 text-xs font-semibold"
+                          style={{ color: STATUS_COLORS[status] }}>
                           <Icon size={13} />
-                        </span>
-                        <span className="truncate flex-1 text-ink">
-                          {item.label || t('toolbar.field.unknown')}
-                        </span>
-                        {item.canLocate && (
-                          <span className="text-ink3 shrink-0 inline-flex"><LocateIcon size={12} /></span>
-                        )}
-                      </button>
+                          {t(title)}
+                          <span className="ms-auto tabular-nums">{items.length}</span>
+                        </h3>
+                        {items.map((item) => (
+                          <button
+                            key={item.index}
+                            type="button"
+                            onClick={() => item.canLocate
+                              ? handleLocate(item.index)
+                              : openDashboard(sectionForResumePath(item.resumePath))}
+                            title={item.canLocate ? t('bubble.locate') : t('popup.manage')}
+                            className="w-full px-2.5 py-1.5 flex items-center gap-2 text-xs text-start text-ink hover:bg-tint focus-visible:bg-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                          >
+                            <bdi className="min-w-0 [overflow-wrap:anywhere]">
+                              {item.label || item.resumePath || t('toolbar.field.unknown')}
+                            </bdi>
+                            {item.canLocate && (
+                              <span className="ms-auto text-ink3 shrink-0 inline-flex"><LocateIcon size={12} /></span>
+                            )}
+                          </button>
+                        ))}
+                      </section>
                     );
                   })}
                 </div>
@@ -397,21 +576,26 @@ export default function App() {
                   </button>
                 </>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleFill}
-                  disabled={profileBusy}
-                  className={`fp-focus w-full h-11 px-4 rounded-xl text-sm font-semibold transition-colors
-                    bg-primary hover:bg-primary-hover text-on-primary shadow-xs inline-flex items-center justify-center gap-1.5
-                    ${profileBusy ? 'opacity-70 cursor-wait' : ''}`}
-                >
-                  <BoltIcon size={15} />
-                  {filling
-                    ? t('popup.filling')
-                    : fieldCount > 0
-                      ? t('popup.fillCount', { n: fieldCount })
-                      : t('popup.fill')}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={handleFill}
+                    disabled={profileBusy}
+                    className={`fp-focus w-full h-11 px-4 rounded-xl text-sm font-semibold transition-colors
+                      bg-primary hover:bg-primary-hover text-on-primary shadow-xs inline-flex items-center justify-center gap-1.5
+                      ${profileBusy ? 'opacity-70 cursor-wait' : ''}`}
+                  >
+                    <BoltIcon size={15} />
+                    {filling ? t('popup.filling') : t('popup.fill')}
+                  </button>
+                  {visChecked && fieldCount === 0 && (
+                    <p className="mt-2 text-xs text-ink2 leading-relaxed">
+                      {filledCount > 0
+                        ? t('popup.state.canRemember', { n: filledCount })
+                        : t('popup.state.noFields')}
+                    </p>
+                  )}
+                </>
               )}
 
               {disabledDomain && (
@@ -462,7 +646,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={saveOutcome.retry}
-                  disabled={profileBusy || saving !== null}
+                  disabled={profileBusy}
                   className="fp-focus shrink-0 font-semibold text-link hover:underline"
                 >
                   {t('dialog.retry')}
@@ -471,7 +655,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleSyncProfile}
-                  disabled={profileBusy || saving !== null}
+                  disabled={profileBusy}
                   className="fp-focus shrink-0 font-semibold text-link hover:underline"
                 >
                   {t('capsule.syncProfile')}
@@ -481,7 +665,7 @@ export default function App() {
           )}
         </div>
 
-        {!isEmpty && (
+        {!isEmpty && pageState !== 'unsupported' && (
           <div className="px-3.5 py-2 border-t border-line bg-sunken/50 flex items-center justify-between gap-2">
             <button
               type="button"
@@ -490,18 +674,31 @@ export default function App() {
             >
               {t('popup.manage')}
             </button>
-            <button
-              type="button"
-              onClick={handleRemember}
-              disabled={saving !== null || profileBusy}
-              className="fp-focus py-1 px-1.5 -me-1.5 rounded-lg text-xs font-medium text-ink2 hover:text-link hover:bg-tint transition-colors inline-flex items-center gap-1 disabled:opacity-50"
-            >
-              <BookmarkIcon size={12} />
-              <span>{saving === 'smart' ? t('status.saving') : t('capsule.remember')}</span>
-            </button>
+            {showRememberInFooter && (
+              <button
+                type="button"
+                onClick={handleRemember}
+                disabled={profileBusy}
+                title={t('popup.remember.hint')}
+                className={`fp-focus py-1 px-1.5 -me-1.5 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1 disabled:opacity-50 ${
+                  rememberEmphasized
+                    ? 'text-link hover:bg-tint'
+                    : 'text-ink2 hover:text-link hover:bg-tint'
+                }`}
+              >
+                <BookmarkIcon size={12} />
+                <span>
+                  {saving === 'smart'
+                    ? t('status.saving')
+                    : filledCount > 0
+                      ? `${t('capsule.remember')} · ${filledCount}`
+                      : t('capsule.remember')}
+                </span>
+              </button>
+            )}
           </div>
         )}
       </div>
-    </I18nContext.Provider>
+    </>
   );
 }

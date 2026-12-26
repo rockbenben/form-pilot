@@ -29,7 +29,7 @@ const KEY_PROFILE_DOMAIN_PREFS = 'formpilot:profileDomainPrefs';
 
 export type FieldDomainPrefs = Record<string, Record<string, string>>;
 export type ProfileCandidatePath = 'basic.phone' | 'basic.email';
-type ProfileDomainPrefs = Record<string, Record<string, Record<string, string>>>;
+export type ProfileDomainPrefs = Record<string, Record<string, Record<string, string>>>;
 
 export interface FormEntry {
   signature: string;
@@ -49,19 +49,16 @@ export function serializeKey<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = keyQueues.get(key) ?? Promise.resolve();
   const next = prev.catch(() => {}).then(fn);
   keyQueues.set(key, next);
-  next.finally(() => {
+  return next.finally(() => {
     if (keyQueues.get(key) === next) keyQueues.delete(key);
   });
-  return next;
 }
 
 async function writeKey(key: string, value: unknown): Promise<void> {
   await chrome.storage.local.set({ [key]: value });
 }
 
-async function readFieldDomainPrefs(): Promise<FieldDomainPrefs> {
-  const res = await chrome.storage.local.get(KEY_FIELD_DOMAIN_PREFS);
-  const raw = res[KEY_FIELD_DOMAIN_PREFS];
+export function normalizeFieldDomainPrefs(raw: unknown): FieldDomainPrefs {
   if (!isRecord(raw)) return {};
   const out: FieldDomainPrefs = {};
   for (const [sig, domains] of Object.entries(raw)) {
@@ -75,9 +72,7 @@ async function readFieldDomainPrefs(): Promise<FieldDomainPrefs> {
   return out;
 }
 
-async function readProfileDomainPrefs(): Promise<ProfileDomainPrefs> {
-  const res = await chrome.storage.local.get(KEY_PROFILE_DOMAIN_PREFS);
-  const raw = res[KEY_PROFILE_DOMAIN_PREFS];
+export function normalizeProfileDomainPrefs(raw: unknown): ProfileDomainPrefs {
   if (!isRecord(raw)) return {};
   const out: ProfileDomainPrefs = {};
   for (const [resumeId, paths] of Object.entries(raw)) {
@@ -96,9 +91,7 @@ async function readProfileDomainPrefs(): Promise<ProfileDomainPrefs> {
   return out;
 }
 
-async function readFormEntries(): Promise<FormEntriesMap> {
-  const res = await chrome.storage.local.get(KEY_FORM_ENTRIES);
-  const raw = res[KEY_FORM_ENTRIES];
+export function normalizeFormEntriesMap(raw: unknown): FormEntriesMap {
   if (!isRecord(raw)) return {};
   const out: FormEntriesMap = {};
   for (const [sig, item] of Object.entries(raw)) {
@@ -140,7 +133,28 @@ async function readFormEntries(): Promise<FormEntriesMap> {
   return out;
 }
 
+async function readFieldDomainPrefs(): Promise<FieldDomainPrefs> {
+  const res = await chrome.storage.local.get(KEY_FIELD_DOMAIN_PREFS);
+  return normalizeFieldDomainPrefs(res[KEY_FIELD_DOMAIN_PREFS]);
+}
+
+async function readProfileDomainPrefs(): Promise<ProfileDomainPrefs> {
+  const res = await chrome.storage.local.get(KEY_PROFILE_DOMAIN_PREFS);
+  return normalizeProfileDomainPrefs(res[KEY_PROFILE_DOMAIN_PREFS]);
+}
+
+async function readFormEntries(): Promise<FormEntriesMap> {
+  const res = await chrome.storage.local.get(KEY_FORM_ENTRIES);
+  return normalizeFormEntriesMap(res[KEY_FORM_ENTRIES]);
+}
+
 // ─── Shared pure helpers ──────────────────────────────────────────────────────
+
+function candidateId(): string {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
 
 function makeCandidate(
   value: string,
@@ -148,7 +162,7 @@ function makeCandidate(
 ): FieldCandidate {
   const now = opts.now ?? Date.now();
   return {
-    id: crypto.randomUUID(),
+    id: candidateId(),
     value,
     ...(opts.displayValue !== undefined ? { displayValue: opts.displayValue } : {}),
     ...(opts.label !== undefined ? { label: opts.label } : {}),
@@ -221,11 +235,46 @@ export function clearAllFieldDomainPrefs(): Promise<void> {
   return serializeKey(KEY_FIELD_DOMAIN_PREFS, () => writeKey(KEY_FIELD_DOMAIN_PREFS, {}));
 }
 
+export function mergeFieldDomainPrefs(incoming: FieldDomainPrefs): Promise<void> {
+  if (Object.keys(incoming).length === 0) return Promise.resolve();
+  return serializeKey(KEY_FIELD_DOMAIN_PREFS, async () => {
+    const all = await readFieldDomainPrefs();
+    for (const [sig, domains] of Object.entries(incoming)) {
+      const target = (all[sig] ??= {});
+      for (const [domain, candId] of Object.entries(domains)) {
+        if (!(domain in target)) target[domain] = candId;
+      }
+    }
+    await writeKey(KEY_FIELD_DOMAIN_PREFS, all);
+  });
+}
+
 // ─── Profile domain prefs (Phase B) ───────────────────────────────────────────
+
+export async function listAllProfileDomainPrefs(): Promise<ProfileDomainPrefs> {
+  return readProfileDomainPrefs();
+}
 
 export async function listForResume(resumeId: string): Promise<Record<string, Record<string, string>>> {
   const all = await readProfileDomainPrefs();
   return all[resumeId] ?? {};
+}
+
+export function mergeProfileDomainPrefs(incoming: ProfileDomainPrefs): Promise<void> {
+  if (Object.keys(incoming).length === 0) return Promise.resolve();
+  return serializeKey(KEY_PROFILE_DOMAIN_PREFS, async () => {
+    const all = await readProfileDomainPrefs();
+    for (const [resumeId, paths] of Object.entries(incoming)) {
+      const resumeTarget = (all[resumeId] ??= {});
+      for (const [path, domains] of Object.entries(paths)) {
+        const pathTarget = (resumeTarget[path] ??= {});
+        for (const [domain, candId] of Object.entries(domains)) {
+          if (!(domain in pathTarget)) pathTarget[domain] = candId;
+        }
+      }
+    }
+    await writeKey(KEY_PROFILE_DOMAIN_PREFS, all);
+  });
 }
 
 export function setProfileDomainPref(
@@ -366,6 +415,50 @@ export async function saveFormEntries(fields: CapturedField[], sourceUrl: string
 
 export async function listFormEntries(): Promise<FormEntriesMap> {
   return readFormEntries();
+}
+
+export function mergeFormEntries(incoming: FormEntriesMap): Promise<void> {
+  if (Object.keys(incoming).length === 0) return Promise.resolve();
+  return serializeKey(KEY_FORM_ENTRIES, async () => {
+    const all = await readFormEntries();
+    for (const [sig, entry] of Object.entries(incoming)) {
+      if (entry.candidates.length === 0) continue;
+      const existing = all[sig];
+      if (!existing) {
+        all[sig] = {
+          signature: sig,
+          kind: entry.kind,
+          label: entry.label,
+          candidates: entry.candidates.map((c) => ({ ...c })),
+          pinnedId: entry.pinnedId && entry.candidates.some((c) => c.id === entry.pinnedId)
+            ? entry.pinnedId
+            : null,
+        };
+        continue;
+      }
+      if (!existing.label && entry.label) existing.label = entry.label;
+      const usedIds = new Set(existing.candidates.map((c) => c.id));
+      for (const c of entry.candidates) {
+        const match = existing.candidates.find((e) => candidateMatches(e, c.value, c.displayValue));
+        if (match) {
+          match.hitCount = Math.max(match.hitCount, c.hitCount);
+          match.updatedAt = Math.max(match.updatedAt, c.updatedAt);
+          continue;
+        }
+        const id = usedIds.has(c.id) ? candidateId() : c.id;
+        usedIds.add(id);
+        existing.candidates.push({ ...c, id });
+      }
+      if (
+        existing.pinnedId === null &&
+        entry.pinnedId &&
+        existing.candidates.some((c) => c.id === entry.pinnedId)
+      ) {
+        existing.pinnedId = entry.pinnedId;
+      }
+    }
+    await writeKey(KEY_FORM_ENTRIES, all);
+  });
 }
 
 export async function getFormEntry(signature: string): Promise<FormEntry | null> {

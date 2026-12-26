@@ -1,6 +1,11 @@
 // tests/lib/capture/restorer.test.ts
 import { describe, it, expect, beforeEach } from 'vitest';
-import { restoreFields } from '@/lib/capture/restorer';
+import {
+  countRestorableDraftFields,
+  restoreFields,
+  restoreFieldsAsync,
+} from '@/lib/capture/restorer';
+import { serializeFields } from '@/lib/capture/serializer';
 import type { CapturedField } from '@/lib/capture/types';
 
 beforeEach(() => { document.body.innerHTML = ''; });
@@ -196,5 +201,115 @@ describe('restoreFields', () => {
     const inputs = document.querySelectorAll('input');
     expect((inputs[0] as HTMLInputElement).value).toBe('');
     expect((inputs[1] as HTMLInputElement).value).toBe('hit');
+  });
+
+  it('round-trips wrapped inputs without ids via serializeFields -> restoreFields', () => {
+    document.body.innerHTML = `
+      <form>
+        <div class="item"><label>姓名</label><input type="text" value="张三"></div>
+        <div class="item"><label>城市</label><input type="text" value="上海"></div>
+        <div class="item"><label>邮箱</label><input type="text" value="z@example.com"></div>
+      </form>
+    `;
+    const { fields } = serializeFields(document, { skipSensitive: true, nonEmptyOnly: true });
+    document.querySelectorAll('input').forEach((el) => { el.value = ''; });
+
+    const res = restoreFields(document, fields);
+    expect(res.restored).toBe(3);
+    expect(res.missing).toBe(0);
+    expect(Array.from(document.querySelectorAll('input')).map((i) => i.value)).toEqual([
+      '张三', '上海', 'z@example.com',
+    ]);
+  });
+
+  it('falls back to signature for contenteditable elements when selector breaks', () => {
+    document.body.innerHTML = `
+      <label>个人简介</label>
+      <div id="orig" contenteditable="true">一段简介</div>
+    `;
+    const { fields } = serializeFields(document, { skipSensitive: true, nonEmptyOnly: true });
+    document.body.innerHTML = `
+      <label>个人简介</label>
+      <div id="changed-id" contenteditable="true"></div>
+    `;
+    const res = restoreFields(document, fields);
+    expect(res.restored).toBe(1);
+    expect(document.getElementById('changed-id')?.textContent).toBe('一段简介');
+  });
+
+  it('focuses before setting value so controlled inputs that reset on focus preserve restored text', () => {
+    document.body.innerHTML = `<input id="controlled" type="text" value="">`;
+    const el = document.getElementById('controlled') as HTMLInputElement;
+    let reactState = '';
+    el.addEventListener('focus', () => { el.value = reactState; });
+    el.addEventListener('input', () => { reactState = el.value; });
+
+    const res = restoreFields(document, [
+      { selector: '#controlled', index: 0, kind: 'text', value: '恢复的值', signature: 's', label: 'c' },
+    ]);
+    expect(res.restored).toBe(1);
+    expect(el.value).toBe('恢复的值');
+    expect(reactState).toBe('恢复的值');
+  });
+
+  it('counts missing when a radio value no longer exists instead of reporting fake success', () => {
+    document.body.innerHTML = `
+      <input type="radio" id="r1" name="g" value="a" checked>
+      <input type="radio" id="r2" name="g" value="b">
+    `;
+    const res = restoreFields(document, [
+      { selector: '#r1', index: 0, kind: 'radio', value: 'missing-val', signature: 's', label: 'g' },
+    ]);
+    expect(res.restored).toBe(0);
+    expect(res.missing).toBe(1);
+    expect((document.getElementById('r1') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('countRestorableDraftFields ignores empty, already-matching, missing, and non-widget readonly fields', () => {
+    document.body.innerHTML = `
+      <input id="diff" type="text" value="">
+      <input id="same" type="text" value="已有值">
+      <input id="ro" type="text" readonly value="">
+      <input id="cb" type="checkbox">
+    `;
+    const draft: CapturedField[] = [
+      { selector: '#diff', index: 0, kind: 'text', value: '新值', signature: '1', label: 'diff' },
+      { selector: '#same', index: 0, kind: 'text', value: '已有值', signature: '2', label: 'same' },
+      { selector: '#ro', index: 0, kind: 'text', value: '不能写', signature: '3', label: 'ro' },
+      { selector: '#gone', index: 0, kind: 'text', value: '不存在', signature: '4', label: 'gone' },
+      { selector: '#diff', index: 0, kind: 'text', value: '', signature: '5', label: 'empty' },
+      { selector: '#cb', index: 0, kind: 'checkbox', value: 'false', signature: '6', label: 'cb' },
+    ];
+    expect(countRestorableDraftFields(document, draft)).toBe(1);
+  });
+
+  it('restoreFieldsAsync skips legacy empty fields and drives custom-select dropdowns', async () => {
+    document.body.innerHTML = `
+      <div class="el-select">
+        <input id="edu" readonly value="">
+      </div>
+      <div class="el-select-dropdown">
+        <div class="el-select-dropdown__item">本科</div>
+        <div class="el-select-dropdown__item">硕士</div>
+      </div>
+      <input id="existing" type="text" value="保留默认值">
+    `;
+    const eduInput = document.getElementById('edu') as HTMLInputElement;
+    document.querySelectorAll('.el-select-dropdown__item').forEach((item) => {
+      item.addEventListener('click', () => { eduInput.value = item.textContent?.trim() ?? ''; });
+    });
+
+    const res = await restoreFieldsAsync(
+      document,
+      [
+        { selector: '#edu', index: 0, kind: 'text', value: '硕士', signature: '1', label: '学历' },
+        { selector: '#existing', index: 0, kind: 'text', value: '', signature: '2', label: '空字段' },
+      ],
+      { skipEmpty: true },
+    );
+    expect(res.restored).toBe(1);
+    expect(res.missing).toBe(0);
+    expect(eduInput.value).toBe('硕士');
+    expect((document.getElementById('existing') as HTMLInputElement).value).toBe('保留默认值');
   });
 });

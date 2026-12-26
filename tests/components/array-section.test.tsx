@@ -29,7 +29,7 @@ function Harness({ initial, onList }: { initial: Entry[]; onList: (next: Entry[]
     onUpdate: (next) => { setItems(next); onList(next); },
     createEmpty: () => ({ company: '' }),
     getTitle: (x) => x.company,
-    renderItem: () => React.createElement('div', null, 'fields'),
+    renderItem: () => <><input /><textarea /></>,
   });
 }
 
@@ -52,6 +52,20 @@ beforeEach(() => {
 });
 
 describe('ArraySection', () => {
+  it('focuses the first field only when the user adds a card', () => {
+    render(<Harness initial={[{ company: '字节' }]} onList={() => {}} />);
+    expect(document.activeElement).not.toBe(host.querySelector('input'));
+    const add = [...host.querySelectorAll('button')].find(b => b.textContent.includes('添加'))!;
+    act(() => add.click());
+    expect(headers()[1].getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(host.querySelector('input'));
+
+    const previous = headers()[0];
+    previous.focus();
+    act(() => previous.click());
+    expect(document.activeElement).toBe(previous);
+  });
+
   // The header row used to be a `div` with an onClick: it joined no Tab order
   // and said nothing about being open, so the whole accordion was mouse-only.
   it('exposes each card header as a button that announces its expanded state', () => {

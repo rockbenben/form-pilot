@@ -111,12 +111,20 @@ describe('settings migration', () => {
       siteOverrides: { 'ok.com': 'always', 'bad.com': 'maybe', 'never.com': 'never' },
       triggerMode: 'manual',
       skipSensitive: false,
+      autoDraft: false,
     };
     expect(normalizeSettings(mixed)).toEqual({
       toolbarPosition: DEFAULT_SETTINGS.toolbarPosition,
       siteOverrides: { 'ok.com': 'always', 'never.com': 'never' },
       triggerMode: 'manual',
       skipSensitive: false,
+      autoDraft: false,
     });
+  });
+
+  it('defaults autoDraft to true and persists false when user tightens it', async () => {
+    expect((await getSettings()).autoDraft).toBe(true);
+    await updateSettings({ autoDraft: false });
+    expect((await getSettings()).autoDraft).toBe(false);
   });
 });

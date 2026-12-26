@@ -365,6 +365,84 @@ export async function exportResume(id: string): Promise<string> {
   return JSON.stringify(resume, null, 2);
 }
 
+function buildImportedResume(
+  raw: Record<string, unknown>,
+  existingIds: Set<string>,
+): { oldId: string | null; resume: Resume } {
+  const rawMeta = isRecord(raw.meta) ? raw.meta : {};
+  const oldId = typeof rawMeta.id === 'string' && rawMeta.id.length > 0 ? rawMeta.id : null;
+  const name = typeof rawMeta.name === 'string' ? rawMeta.name : 'Imported';
+
+  let id = generateId();
+  while (existingIds.has(id)) id = generateId();
+  existingIds.add(id);
+
+  // Legacy single-value schema compatibility: wrap string phone/email into
+  // single-candidate arrays so old JSONs remain importable without mutating input.
+  const rawBasic = isRecord(raw.basic) ? { ...raw.basic } : {};
+  const now = Date.now();
+  if (typeof rawBasic.phone === 'string') {
+    const v = rawBasic.phone;
+    rawBasic.phone = v
+      ? [{ id: crypto.randomUUID(), value: v, label: '', hitCount: 0, createdAt: now, updatedAt: now, lastUrl: '(imported)' }]
+      : [];
+    rawBasic.phonePinnedId = null;
+  }
+  if (typeof rawBasic.email === 'string') {
+    const v = rawBasic.email;
+    rawBasic.email = v
+      ? [{ id: crypto.randomUUID(), value: v, label: '', hitCount: 0, createdAt: now, updatedAt: now, lastUrl: '(imported)' }]
+      : [];
+    rawBasic.emailPinnedId = null;
+  }
+
+  const base = createEmptyResume(id, name);
+  const resume = normalize({
+    ...base,
+    basic: { ...base.basic, ...rawBasic },
+    education: Array.isArray(raw.education) ? raw.education : [],
+    work: Array.isArray(raw.work) ? raw.work : [],
+    projects: Array.isArray(raw.projects) ? raw.projects : [],
+    skills: { ...base.skills, ...(isRecord(raw.skills) ? raw.skills : {}) },
+    jobPreference: { ...base.jobPreference, ...(isRecord(raw.jobPreference) ? raw.jobPreference : {}) },
+    custom: Array.isArray(raw.custom) ? raw.custom : [],
+    meta: { ...base.meta, name },
+  });
+  return { oldId, resume };
+}
+
+/**
+ * Import a batch of resumes from a full backup.
+ * Validates every element before writing anything to storage.
+ */
+export async function importResumesBatch(
+  rawList: unknown[],
+  activeOldId: string | null,
+): Promise<{ idMap: Record<string, string>; imported: Resume[] }> {
+  if (!Array.isArray(rawList) || !rawList.every((item) => isResumeBackup(item))) {
+    throw new Error(INVALID_BACKUP_ERROR);
+  }
+  const resumes = await readAll();
+  const existingIds = new Set(resumes.map((r) => r.meta.id));
+  const idMap: Record<string, string> = {};
+  const imported: Resume[] = [];
+
+  for (const item of rawList) {
+    const { oldId, resume } = buildImportedResume(item as Record<string, unknown>, existingIds);
+    if (oldId) idMap[oldId] = resume.meta.id;
+    imported.push(resume);
+  }
+
+  if (imported.length > 0) {
+    resumes.push(...imported);
+    await writeAll(resumes);
+    const nextActive = (activeOldId && idMap[activeOldId]) || imported[0].meta.id;
+    await setActiveResumeId(nextActive);
+  }
+
+  return { idMap, imported };
+}
+
 /**
  * Import a resume from a JSON string.
  * A new id is assigned so it never collides with existing entries.
@@ -386,42 +464,9 @@ export async function importResume(json: string): Promise<Resume> {
   if (!isResumeBackup(raw)) {
     throw new Error(INVALID_BACKUP_ERROR);
   }
-  const parsed = raw as Record<string, any>;
-  // Legacy single-value schema compatibility: wrap string phone/email into
-  // single-candidate arrays so old JSONs remain importable.
-  if (parsed.basic && typeof parsed.basic === 'object') {
-    const now = Date.now();
-    if (typeof parsed.basic.phone === 'string') {
-      const v = parsed.basic.phone;
-      parsed.basic.phone = v
-        ? [{ id: crypto.randomUUID(), value: v, label: '', hitCount: 0, createdAt: now, updatedAt: now, lastUrl: '(imported)' }]
-        : [];
-      parsed.basic.phonePinnedId = null;
-    }
-    if (typeof parsed.basic.email === 'string') {
-      const v = parsed.basic.email;
-      parsed.basic.email = v
-        ? [{ id: crypto.randomUUID(), value: v, label: '', hitCount: 0, createdAt: now, updatedAt: now, lastUrl: '(imported)' }]
-        : [];
-      parsed.basic.emailPinnedId = null;
-    }
-  }
-
-  // Merge with empty resume and normalize so partial exports or legacy buckets
-  // (e.g. skills.frameworks, sparse education/project entries) land clean.
-  const base = createEmptyResume(generateId(), parsed.meta?.name ?? 'Imported');
-  const resume = normalize({
-    ...base,
-    basic: { ...base.basic, ...(parsed.basic ?? {}) },
-    education: Array.isArray(parsed.education) ? parsed.education : [],
-    work: Array.isArray(parsed.work) ? parsed.work : [],
-    projects: Array.isArray(parsed.projects) ? parsed.projects : [],
-    skills: { ...base.skills, ...(parsed.skills ?? {}) },
-    jobPreference: { ...base.jobPreference, ...(parsed.jobPreference ?? {}) },
-    custom: Array.isArray(parsed.custom) ? parsed.custom : [],
-    meta: { ...base.meta, name: parsed.meta?.name ?? 'Imported' },
-  });
   const resumes = await readAll();
+  const existingIds = new Set(resumes.map((r) => r.meta.id));
+  const { resume } = buildImportedResume(raw, existingIds);
   resumes.push(resume);
   await writeAll(resumes);
 

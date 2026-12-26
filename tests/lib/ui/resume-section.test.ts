@@ -1,5 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { sectionForResumePath } from '@/lib/ui/resume-section';
+import { isDashboardSection, sectionForResumePath } from '@/lib/ui/resume-section';
+
+describe('isDashboardSection', () => {
+  it('accepts profile and saved-page anchors only', () => {
+    expect(isDashboardSection('basic')).toBe(true);
+    expect(isDashboardSection('work')).toBe(true);
+    expect(isDashboardSection('savedPages')).toBe(true);
+    expect(isDashboardSection('constructor')).toBe(false);
+    expect(isDashboardSection('basic#other')).toBe(false);
+    expect(isDashboardSection(['basic'])).toBe(false);
+  });
+});
 
 describe('sectionForResumePath', () => {
   it('maps each profile branch to its Dashboard section', () => {

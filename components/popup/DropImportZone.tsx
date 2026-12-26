@@ -40,7 +40,7 @@ export default function DropImportZone({
           e.preventDefault();
           setDragging(false);
           const file = e.dataTransfer.files?.[0];
-          if (file) onFile(file);
+          if (file && !loading) onFile(file);
         }}
       >
         <button type="button" disabled={loading} onClick={() => inputRef.current?.click()} className={btnClasses}>
@@ -68,7 +68,7 @@ export default function DropImportZone({
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = '';
-          if (file) onFile(file);
+          if (file && !loading) onFile(file);
         }}
       />
       {error && (

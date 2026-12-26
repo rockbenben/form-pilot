@@ -155,6 +155,11 @@ export interface Settings {
   toolbarPosition: { x: number; y: number };
   skipSensitive: boolean;
   /**
+   * When true, edits on pages where the toolbar is visible automatically save
+   * a temporary draft. Turning this off restricts saving to explicit clicks.
+   */
+  autoDraft: boolean;
+  /**
    * 'auto'   — the toolbar appears when the page probes as an application form.
    * 'manual' — it never appears on its own; the user summons it with the
    *            keyboard command or the popup.
@@ -218,6 +223,7 @@ export function createEmptyResume(id: string, name: string): Resume {
 export const DEFAULT_SETTINGS: Settings = {
   toolbarPosition: { x: 16, y: 80 },
   skipSensitive: true,
+  autoDraft: true,
   triggerMode: 'auto',
   siteOverrides: {},
 };

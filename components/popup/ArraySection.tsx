@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { useI18n } from '@/lib/i18n';
 import { ChevronDownIcon, CloseIcon, PlusIcon } from '@/lib/ui/icons';
 
@@ -24,9 +24,20 @@ export default function ArraySection<T>({
   const { t } = useI18n();
   const [expanded, setExpanded] = useState<number | null>(items.length > 0 ? 0 : null);
   const [undo, setUndo] = useState<{ item: T; index: number } | null>(null);
+  const openFields = useRef<HTMLDivElement>(null);
+  const addedIndex = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    if (expanded === null || expanded !== addedIndex.current || !openFields.current) return;
+    addedIndex.current = null;
+    const first = openFields.current.querySelector<HTMLElement>('input:enabled, textarea:enabled, select:enabled');
+    first?.focus({ preventScroll: true });
+    first?.scrollIntoView?.({ block: 'center' });
+  }, [expanded, items.length]);
 
   const handleAdd = () => {
     const newItems = [...items, createEmpty()];
+    addedIndex.current = items.length;
     onUpdate(newItems);
     setExpanded(newItems.length - 1);
   };
@@ -108,7 +119,7 @@ export default function ArraySection<T>({
               </button>
             </div>
             {isOpen && (
-              <div className="px-4 pb-4 pt-3.5 border-t border-line">
+              <div ref={openFields} className="px-4 pb-4 pt-3.5 border-t border-line">
                 {renderItem(item, (patch) => handleChange(index, patch))}
               </div>
             )}
@@ -132,7 +143,7 @@ export default function ArraySection<T>({
       <button
         type="button"
         onClick={handleAdd}
-        className="fp-focus w-full py-2.5 text-sm font-medium text-ink2 border border-dashed border-line rounded-xl bg-canvas hover:border-primary hover:bg-tint/40 hover:text-link transition-colors inline-flex items-center justify-center gap-1.5"
+        className="fp-focus w-full py-2.5 text-sm font-semibold text-link border border-dashed border-primary/50 rounded-xl bg-tint/40 hover:border-primary hover:bg-tint transition-colors inline-flex items-center justify-center gap-1.5"
       >
         <PlusIcon size={15} />{t('array.add')}
       </button>

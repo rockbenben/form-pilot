@@ -77,7 +77,9 @@ That's it. The extension is installed.
 
 ### First time
 
-Click the icon → **Edit Profile**. Fill in your info once (or drop in a PDF/Word resume and let the parser pre-fill it — you edit anything wrong). You can keep multiple profiles (English name + Chinese name, or two different job targets) and switch between them.
+Click the FormPilot icon and choose **Enter details**. Start with your name, phone number and email. Changes save on this device. Use **Resume sections** to add education, work experience or other details whenever you need them.
+
+If you’ve already filled in an application, open FormPilot on that page and choose **Import from this page** when offered. You can also drop a JSON backup exported by FormPilot into the popup.
 
 ### On a job site
 
@@ -85,7 +87,7 @@ Two ways:
 
 **A. Floating toolbar** — on supported sites (the major recruiters ship by default), a tiny `[⚡ Fill]` button floats at the edge of the page. Click it.
 
-**B. Popup** — click the FormPilot icon → **Fill This Page**. Works on any site.
+**B. Popup** — click the FormPilot icon → **Fill This Page**.
 
 Filled fields get color-coded so you can see at a glance what's trustworthy:
 

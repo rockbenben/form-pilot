@@ -42,7 +42,10 @@ describe('BasicInfo — flush before candidate write (Bug 2 regression)', () => 
     document.body.appendChild(container);
     let root: Root;
 
-    const flushPendingSave = vi.fn(async () => { callLog.push('flush'); });
+    const flushPendingSave = vi.fn(async (write: () => Promise<unknown>) => {
+      callLog.push('flush');
+      await write();
+    });
     const refreshFromStorage = vi.fn(async () => {});
     const onChange = vi.fn();
 
@@ -51,6 +54,7 @@ describe('BasicInfo — flush before candidate write (Bug 2 regression)', () => 
         root = createRoot(container);
         root.render(
           createElement(BasicInfoSection, {
+            resumeId: resume.meta.id,
             data: resume.basic,
             onChange,
             flushPendingSave,
@@ -99,6 +103,7 @@ describe('BasicInfo — flush before candidate write (Bug 2 regression)', () => 
         root = createRoot(container);
         root.render(
           createElement(BasicInfoSection, {
+            resumeId: resume.meta.id,
             data: partialBasic,
             onChange: vi.fn(),
             flushPendingSave: vi.fn(async () => {}),

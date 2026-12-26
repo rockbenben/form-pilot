@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createResume, deleteResume, getResume, setActiveResumeId } from '@/lib/storage/resume-store';
 import {
   bumpCandidateHit,
@@ -12,6 +12,27 @@ import {
 describe('writeBackToResume ordering & atomicity', () => {
   beforeEach(async () => {
     await chrome.storage.local.clear();
+  });
+
+  it('syncs contact details from an HTTP page without randomUUID', async () => {
+    const resume = await createResume('First');
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    try {
+      const result = await writeBackToResume(resume.meta.id, [
+        { resumePath: 'basic.name', value: 'Ana' },
+        { resumePath: 'basic.phone', value: '13800138000' },
+        { resumePath: 'basic.email', value: 'ana@example.com' },
+      ], 'http://apply.test/');
+      expect(result.ok).toBe(true);
+      const saved = (await getResume(resume.meta.id))!.basic;
+      expect(saved.name).toBe('Ana');
+      expect(saved.phone[0].value).toBe('13800138000');
+      expect(saved.email[0].value).toBe('ana@example.com');
+      expect(saved.phone[0].id).toBeTruthy();
+      expect(saved.email[0].id).not.toBe(saved.phone[0].id);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('preserves profile candidates and legacy fields in one atomic write', async () => {

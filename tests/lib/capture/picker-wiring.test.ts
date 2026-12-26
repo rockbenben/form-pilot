@@ -58,7 +58,7 @@ function makeDeps(overrides: Partial<PickerHandlersDeps> = {}): PickerHandlersDe
     valueFor: (c) => c.value,
     fallbackKind: 'text' as InputType,
     rememberPromptValue: (_c, filled) => filled,
-    manageAllHash: '#savedPages',
+    manageAllSection: 'savedPages',
     ...spies,
     ...overrides,
   } as PickerHandlersDeps & Spied;
@@ -74,6 +74,7 @@ beforeEach(() => {
   (globalThis as unknown as { chrome: { runtime: Record<string, unknown> } }).chrome.runtime = {
     id: 'test',
     getURL: (p: string) => `chrome-extension://test${p}`,
+    sendMessage: vi.fn().mockResolvedValue(undefined),
   };
 });
 
@@ -253,12 +254,13 @@ describe('createPickerHandlers / onDelete', () => {
 });
 
 describe('createPickerHandlers / onManageAll', () => {
-  it('opens the dashboard at the phase-specific anchor', () => {
+  it.each(['basic', 'savedPages'] as const)('asks the extension to open %s', (section) => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const deps = makeDeps({ manageAllHash: '#basic' });
+    const deps = makeDeps({ manageAllSection: section });
 
     createPickerHandlers(deps).onManageAll();
 
-    expect(open).toHaveBeenCalledWith('chrome-extension://test/dashboard.html#basic', '_blank');
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ type: 'OPEN_DASHBOARD', section });
+    expect(open).not.toHaveBeenCalled();
   });
 });

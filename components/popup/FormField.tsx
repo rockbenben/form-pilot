@@ -10,6 +10,7 @@ const labelBase = 'block text-xs font-medium text-ink2 mb-1.5';
 // ─── FormField ────────────────────────────────────────────────────────────────
 
 interface FormFieldProps {
+  inputId?: string;
   label: string;
   value: string | number;
   onChange: (value: string) => void;
@@ -20,6 +21,7 @@ interface FormFieldProps {
 }
 
 export function FormField({
+  inputId,
   label,
   value,
   onChange,
@@ -28,7 +30,8 @@ export function FormField({
   rows = 3,
   suggestions,
 }: FormFieldProps) {
-  const fieldId = useId();
+  const generatedId = useId();
+  const fieldId = inputId ?? generatedId;
   const listId = useId();
   return (
     <div className="mb-3.5 last:mb-0">
@@ -36,7 +39,7 @@ export function FormField({
       {type === 'textarea' ? (
         <textarea
           id={fieldId}
-          className="fp-input resize-none"
+          className="fp-input resize-y"
           value={(value ?? '') as string}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
@@ -73,6 +76,8 @@ interface TagListFieldProps {
   placeholder?: string;
 }
 
+const TAG_DELIMITER = /[,，、;\n]+/;
+
 export function TagListField({
   label,
   tags,
@@ -84,10 +89,17 @@ export function TagListField({
   const [input, setInput] = useState('');
   const safeTags = Array.isArray(tags) ? tags : [];
 
-  const addTag = () => {
-    const trimmed = input.trim();
-    if (trimmed && !safeTags.includes(trimmed)) {
-      onChange([...safeTags, trimmed]);
+  const commitTags = (raw: string) => {
+    const seen = new Set(safeTags);
+    const additions: string[] = [];
+    for (const part of raw.split(TAG_DELIMITER)) {
+      const trimmed = part.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      additions.push(trimmed);
+    }
+    if (additions.length > 0) {
+      onChange([...safeTags, ...additions]);
     }
     setInput('');
   };
@@ -97,10 +109,17 @@ export function TagListField({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      addTag();
+      commitTags(input);
     }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData?.getData('text') ?? '';
+    if (!TAG_DELIMITER.test(pasted)) return;
+    e.preventDefault();
+    commitTags(input ? `${input},${pasted}` : pasted);
   };
 
   return (
@@ -133,7 +152,9 @@ export function TagListField({
         className="fp-input"
         value={input}
         onChange={(e) => setInput(e.target.value)}
+        onBlur={() => commitTags(input)}
         onKeyDown={handleKeyDown}
+        onPaste={handlePaste}
         placeholder={placeholder}
       />
     </div>
@@ -199,11 +220,12 @@ interface EndDateFieldProps {
 }
 
 export function EndDateField({ label, presentLabel, value, onChange }: EndDateFieldProps) {
+  const fieldId = useId();
   const current = isPresent(value);
   return (
     <div className="mb-3.5 last:mb-0">
-      <div className="flex items-baseline justify-between gap-2 mb-1.5">
-        <label className={labelBase + ' mb-0'}>{label}</label>
+      <div className="flex items-center justify-between gap-2 mb-1.5">
+        <label htmlFor={fieldId} className="text-xs font-medium text-ink2">{label}</label>
         <label className="flex items-center gap-1.5 text-xs text-ink2 cursor-pointer">
           <input
             type="checkbox"
@@ -215,9 +237,9 @@ export function EndDateField({ label, presentLabel, value, onChange }: EndDateFi
         </label>
       </div>
       {current ? (
-        <div className="fp-input text-ink2 select-none">{presentLabel}</div>
+        <output id={fieldId} className="fp-input block text-ink2 select-none">{presentLabel}</output>
       ) : (
-        <MonthBox value={value} onChange={onChange} />
+        <MonthBox id={fieldId} value={value} onChange={onChange} />
       )}
     </div>
   );

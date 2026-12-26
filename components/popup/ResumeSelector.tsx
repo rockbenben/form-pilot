@@ -96,7 +96,7 @@ export default function ResumeSelector({
   return (
     <div
       ref={containerRef}
-      className="relative"
+      className="relative min-w-0 max-w-[200px]"
       onKeyDown={(e) => {
         if (open && e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing) {
           e.preventDefault();
@@ -112,7 +112,7 @@ export default function ResumeSelector({
         aria-describedby={activeNameId}
         aria-label={t('popup.switchProfile')}
         onClick={() => { if (open) closePanel(); else setOpen(true); }}
-        className="fp-focus h-9 max-w-[200px] rounded-full border border-line bg-sunken/80 hover:bg-fill px-3 inline-flex items-center gap-1.5 text-start transition-colors"
+        className="fp-focus h-9 max-w-full rounded-full border border-line bg-sunken/80 hover:bg-fill px-3 inline-flex items-center gap-1.5 text-start transition-colors"
       >
         <span id={activeNameId} className="text-sm font-semibold text-ink truncate">
           {active ? (active.meta.name || t('resume.default')) : t('popup.noResume')}

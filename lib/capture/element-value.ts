@@ -68,5 +68,14 @@ export function readElementValue(el: Element): string {
     }
     return s.value ?? '';
   }
-  return (el as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).value ?? '';
+  const rawValue = (el as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).value ?? '';
+  if (!rawValue && el.tagName === 'INPUT') {
+    const antSelector = el.closest('.ant-select-selector, .ant-c-select-selector');
+    if (antSelector) {
+      const selected = antSelector.querySelector('.ant-select-selection-item, .ant-c-select-selection-item');
+      const text = selected?.textContent?.trim();
+      if (text) return text;
+    }
+  }
+  return rawValue;
 }

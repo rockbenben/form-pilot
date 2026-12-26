@@ -1,14 +1,11 @@
-import { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { createContext, createElement, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import {
   DEFAULT_LOCALE,
-  detectDefaultLocale,
-  getLoadedMessages,
   isRtl,
-  loadLocale,
+  loadT,
   resolveLocale,
-  resolveMessage,
   type Locale,
-  type Messages,
+  type TranslateFn,
 } from './core';
 
 export * from './core';
@@ -25,7 +22,7 @@ function applyDocumentLocale(locale: Locale): void {
 interface I18nContextType {
   locale: Locale;
   setLocale: (locale: Locale) => void;
-  t: (key: string, vars?: Record<string, string | number>) => string;
+  t: TranslateFn;
 }
 
 export const I18nContext = createContext<I18nContextType>({
@@ -38,46 +35,34 @@ export function useI18n() {
   return useContext(I18nContext);
 }
 
-export function useI18nProvider(): I18nContextType {
-  const [locale, setLocaleState] = useState<Locale>(() => detectDefaultLocale());
-  const [dict, setDict] = useState<Messages>(() => getLoadedMessages(detectDefaultLocale()) ?? {});
+export function I18nProvider({ children }: { children: ReactNode }) {
+  const [requested, setRequested] = useState<Locale | null>(null);
+  const [ready, setReady] = useState<{ locale: Locale; t: TranslateFn } | null>(null);
 
   useEffect(() => {
     let live = true;
-    chrome.storage.local.get('formpilot:locale').then(async (result) => {
-      const resolved = resolveLocale(result['formpilot:locale']);
-      const loaded = await loadLocale(resolved);
+    async function load() {
+      let locale = requested;
+      if (!locale) {
+        const stored = await chrome.storage.local.get('formpilot:locale').catch(() => null);
+        locale = resolveLocale(stored?.['formpilot:locale']);
+      }
+      const t = await loadT(locale);
       if (!live) return;
-      setLocaleState(resolved);
-      setDict(loaded);
-    });
-    return () => { live = false; };
-  }, []);
-
-  useEffect(() => {
-    applyDocumentLocale(locale);
-    const cached = getLoadedMessages(locale);
-    if (cached) {
-      setDict(cached);
-      return;
+      applyDocumentLocale(locale);
+      setReady({ locale, t });
     }
-    let live = true;
-    loadLocale(locale).then((loaded) => {
-      if (live) setDict(loaded);
-    });
+    void load();
     return () => { live = false; };
-  }, [locale]);
+  }, [requested]);
 
-  const setLocale = useCallback((newLocale: Locale) => {
-    setLocaleState(newLocale);
-    chrome.storage.local.set({ 'formpilot:locale': newLocale });
+  const setLocale = useCallback((locale: Locale) => {
+    setRequested(locale);
+    void chrome.storage.local.set({ 'formpilot:locale': locale }).catch((error) => {
+      console.error('Failed to save locale:', error);
+    });
   }, []);
 
-  const t = useCallback(
-    (key: string, vars?: Record<string, string | number>): string =>
-      resolveMessage(dict[key] ?? getLoadedMessages(locale)?.[key] ?? key, locale, vars),
-    [dict, locale],
-  );
-
-  return { locale, setLocale, t };
+  if (!ready) return null;
+  return createElement(I18nContext.Provider, { value: { ...ready, setLocale } }, children);
 }

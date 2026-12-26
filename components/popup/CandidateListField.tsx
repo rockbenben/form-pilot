@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { StarIcon, EditIcon, TrashIcon, PlusIcon } from '@/lib/ui/icons';
 import { resolveCandidate, type FieldCandidate } from '@/lib/capture/candidate';
 import { useI18n, arrow } from '@/lib/i18n';
 
 export interface CandidateListFieldProps {
+  inputId?: string;
+  inputMode?: 'tel' | 'email';
   label: string;
   candidates: FieldCandidate[];
   pinnedId: string | null;
@@ -18,10 +20,12 @@ export interface CandidateListFieldProps {
 
 export default function CandidateListField({
   label, candidates, pinnedId, domainPrefs,
-  valueInputPlaceholder,
+  valueInputPlaceholder, inputId, inputMode,
   onAdd, onUpdate, onDelete, onSetPin, onClearDomainPref,
 }: CandidateListFieldProps) {
   const { t, locale } = useI18n();
+  const generatedId = useId();
+  const fieldId = inputId ?? generatedId;
   const [adding, setAdding] = useState(false);
   const [quickValue, setQuickValue] = useState('');
   const [singleValue, setSingleValue] = useState(candidates[0]?.value ?? '');
@@ -33,6 +37,7 @@ export default function CandidateListField({
   const [editLabel, setEditLabel] = useState('');
 
   const sole = candidates.length === 1 ? candidates[0] : null;
+  const hasEditInput = candidates.length >= 2 && candidates.some(c => c.id === editingId);
   useEffect(() => {
     setSingleValue(sole?.value ?? '');
   }, [sole?.id, sole?.value]);
@@ -63,10 +68,12 @@ export default function CandidateListField({
     resetAdd();
   };
   const onAddKey = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === 'Enter') { e.preventDefault(); submitAdd(); }
     if (e.key === 'Escape') { e.preventDefault(); resetAdd(); }
   };
   const onEditKey = (e: React.KeyboardEvent, id: string) => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === 'Enter') { e.preventDefault(); submitEdit(id); }
     if (e.key === 'Escape') { e.preventDefault(); setEditingId(null); }
   };
@@ -85,11 +92,12 @@ export default function CandidateListField({
   return (
     <div className="mb-3.5 last:mb-0">
       <div className="flex items-center justify-between mb-1.5">
-        <label className="text-xs font-medium text-ink2">{label}</label>
+        <label htmlFor={fieldId} className="text-xs font-medium text-ink2">{label}</label>
         {!adding && (
           <button
             type="button"
-            className="fp-focus inline-flex min-h-6 items-center gap-1 rounded-full px-2 text-xs font-medium text-ink3 hover:text-link hover:bg-tint transition-colors"
+            id={candidates.length >= 2 && !hasEditInput ? fieldId : undefined}
+            className="fp-focus inline-flex min-h-6 -my-1 items-center gap-1 rounded-full px-2 text-xs font-medium text-link hover:bg-tint transition-colors"
             onClick={() => setAdding(true)}
           >
             <PlusIcon size={12} />{t('profile.candidate.add')}
@@ -100,18 +108,22 @@ export default function CandidateListField({
       {candidates.length === 0 && !adding && (
         <div className="flex items-center gap-2">
           <input
+            id={fieldId}
+            inputMode={inputMode}
             type="text"
             className="fp-input flex-1"
             value={quickValue}
             onChange={(e) => setQuickValue(e.target.value)}
+            onBlur={submitQuick}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') { e.preventDefault(); submitQuick(); }
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submitQuick(); }
             }}
             placeholder={valueInputPlaceholder}
           />
           {quickValue.trim() && (
             <button
               type="button"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={submitQuick}
               className="fp-focus shrink-0 px-3 py-2 rounded-lg text-xs font-semibold bg-primary text-on-primary hover:bg-primary-hover transition-colors"
             >
@@ -123,13 +135,15 @@ export default function CandidateListField({
 
       {sole && !adding && (
         <input
+          id={fieldId}
+          inputMode={inputMode}
           type="text"
           className="fp-input"
           value={singleValue}
           onChange={(e) => setSingleValue(e.target.value)}
           onBlur={commitSingle}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') { e.preventDefault(); commitSingle(); }
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); commitSingle(); }
           }}
           placeholder={valueInputPlaceholder}
         />
@@ -152,12 +166,16 @@ export default function CandidateListField({
                   {isEditing ? (
                     <div className="space-y-1.5">
                       <input
+                        id={adding ? undefined : fieldId}
+                        aria-label={label}
+                        inputMode={inputMode}
                         className="fp-input w-full text-xs"
                         value={editValue} onChange={(e) => setEditValue(e.target.value)}
                         onKeyDown={(e) => onEditKey(e, c.id)}
                         placeholder={valueInputPlaceholder}
                       />
                       <input
+                        aria-label={t('profile.candidate.labelPlaceholder')}
                         className="fp-input w-full text-xs"
                         value={editLabel} onChange={(e) => setEditLabel(e.target.value)}
                         onKeyDown={(e) => onEditKey(e, c.id)}
@@ -239,6 +257,8 @@ export default function CandidateListField({
         <div className="mt-2 space-y-2 bg-sunken border border-line rounded-xl p-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <input
+              id={fieldId}
+              inputMode={inputMode}
               className="fp-input w-full text-xs"
               value={addValue} onChange={(e) => setAddValue(e.target.value)}
               onKeyDown={onAddKey}
@@ -246,6 +266,7 @@ export default function CandidateListField({
               autoFocus
             />
             <input
+              aria-label={t('profile.candidate.labelPlaceholder')}
               className="fp-input w-full text-xs"
               value={addLabel} onChange={(e) => setAddLabel(e.target.value)}
               onKeyDown={onAddKey}

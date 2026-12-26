@@ -6,11 +6,16 @@ import {
   computeSignatureIndexed,
   findLabelTextIndexed,
   indexDocument,
+  isCustomSelectSelection,
   textWithoutControls,
   type DocumentIndex,
 } from '@/lib/engine/doc-index';
 
 function readDisplayValue(el: Element, kind: CapturedFieldKind, index: DocumentIndex): string | undefined {
+  if (isCustomSelectSelection(el)) {
+    const val = readVal(el);
+    return val || undefined;
+  }
   if (kind === 'radio') {
     const r = el as HTMLInputElement;
     if (!r.checked) return undefined;
@@ -42,6 +47,8 @@ function readDisplayValue(el: Element, kind: CapturedFieldKind, index: DocumentI
 
 export interface SerializeOptions {
   skipSensitive: boolean;
+  /** Skip empty text/select/radio/date/contenteditable fields and unchecked checkboxes. */
+  nonEmptyOnly?: boolean;
 }
 
 export interface SerializeResult {
@@ -52,6 +59,11 @@ export interface SerializeResult {
 const SKIPPED_INPUT_TYPES = new Set([
   'hidden', 'submit', 'reset', 'button', 'image', 'password', 'file',
 ]);
+
+export function isNonEmptyValue(kind: CapturedFieldKind, value: string): boolean {
+  if (kind === 'checkbox') return value === 'true';
+  return value.trim().length > 0;
+}
 
 export function serializeFields(doc: Document, opts: SerializeOptions): SerializeResult {
   const index = indexDocument(doc);
@@ -68,6 +80,7 @@ export function serializeFields(doc: Document, opts: SerializeOptions): Serializ
 
   const preliminary: CapturedField[] = [];
   const signatureIndex = new Map<string, number>();
+  const seenRadioNames = new Set<string>();
 
   for (const el of index.controls) {
     if (el.tagName === 'INPUT') {
@@ -75,14 +88,23 @@ export function serializeFields(doc: Document, opts: SerializeOptions): Serializ
       if (SKIPPED_INPUT_TYPES.has(type)) continue;
     }
 
-    const kind = detectElementKind(el);
+    const customSelect = isCustomSelectSelection(el);
+    const kind = customSelect ? 'select' : detectElementKind(el);
     if (!kind) continue;
 
     if ((el as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).disabled) continue;
 
     if (kind === 'radio') {
       const name = el.getAttribute('name') ?? '';
-      if (name && checkedRadioByName.get(name) !== el) continue;
+      if (name) {
+        const checked = checkedRadioByName.get(name);
+        if (checked) {
+          if (checked !== el) continue;
+        } else {
+          if (seenRadioNames.has(name)) continue;
+          seenRadioNames.add(name);
+        }
+      }
     }
 
     const labelText = findLabelTextIndexed(el, index);
@@ -90,20 +112,27 @@ export function serializeFields(doc: Document, opts: SerializeOptions): Serializ
     const placeholder = el.getAttribute('placeholder') ?? '';
     const aria = el.getAttribute('aria-label') ?? '';
 
+    const signature = computeSignatureIndexed(el, index, labelText);
+    const idx = signatureIndex.get(signature) ?? 0;
+    signatureIndex.set(signature, idx + 1);
+
+    if (kind === 'radio' && name && !checkedRadioByName.has(name)) {
+      continue;
+    }
+
     if (opts.skipSensitive && isSensitiveLabel(`${labelText} ${name} ${placeholder} ${aria}`)) {
       skipped++;
       continue;
     }
 
     const value = readVal(el);
+    if (opts.nonEmptyOnly && !isNonEmptyValue(kind, value)) {
+      continue;
+    }
     if (value.length > MAX_FIELD_SIZE) {
       skipped++;
       continue;
     }
-
-    const signature = computeSignatureIndexed(el, index, labelText);
-    const idx = signatureIndex.get(signature) ?? 0;
-    signatureIndex.set(signature, idx + 1);
 
     preliminary.push({
       selector: buildSelectorIndexed(el, index),

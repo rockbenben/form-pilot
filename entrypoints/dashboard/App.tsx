@@ -1,5 +1,5 @@
 import './style.css';
-import { GitHubIcon, PlusIcon, UploadIcon } from '@/lib/ui/icons';
+import { CheckIcon, GitHubIcon, SaveIcon, UploadIcon, WarnIcon } from '@/lib/ui/icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { Resume, ResumePatch } from '@/lib/storage/types';
 import {
@@ -18,76 +18,71 @@ import { coalescePendingPatch } from './coalesce-patch';
 import { mergeResumePatch } from '@/lib/storage/merge-resume-patch';
 import ResumeSelector from '@/components/popup/ResumeSelector';
 import ImportDialog from '@/components/popup/ImportDialog';
-import { countFields } from '@/lib/storage/resume-utils';
-import SectionErrorBoundary from '@/components/popup/SectionErrorBoundary';
-import { I18nContext, useI18nProvider } from '@/lib/i18n';
 import { importBackupFile, importErrorKey } from '@/lib/import/import-file';
-import DropImportZone from '@/components/popup/DropImportZone';
-
-import BasicInfoSection from '@/components/popup/sections/BasicInfo';
-import {
-  EducationSection,
-  JobPreferenceSection,
-  ProjectsSection,
-  SkillsSection,
-  WorkSection,
-} from '@/components/popup/sections/SchemaSections';
-import CustomFieldsSection from '@/components/popup/sections/CustomFields';
+import SectionErrorBoundary from '@/components/popup/SectionErrorBoundary';
+import { I18nProvider, useI18n } from '@/lib/i18n';
+import { PROFILE_SECTIONS } from '@/lib/ui/resume-section';
+import ProfileEditor from './ProfileEditor';
 import SettingsSection from '@/components/popup/sections/Settings';
 import SavedPagesSection from '@/components/popup/sections/SavedPages';
 
 type TopTab = 'profile' | 'memory' | 'settings';
-type OptionalSection = 'projects' | 'skills' | 'jobPreference' | 'custom';
-
 const REPO_URL = 'https://github.com/rockbenben/form-pilot';
-
-const PROFILE_ANCHORS = new Set([
-  'basic', 'education', 'work', 'projects', 'skills', 'jobPreference', 'custom',
-]);
 
 function resolveTabFromHash(rawHash: string): { tab: TopTab; anchor?: string; openImport?: boolean } {
   if (rawHash === 'import') return { tab: 'profile', openImport: true };
   if (rawHash === 'settings') return { tab: 'settings' };
   if (rawHash === 'savedPages' || rawHash === 'memory') return { tab: 'memory' };
-  if (PROFILE_ANCHORS.has(rawHash)) return { tab: 'profile', anchor: rawHash };
+  if (PROFILE_SECTIONS.has(rawHash)) return { tab: 'profile', anchor: rawHash };
   return { tab: 'profile' };
 }
 
 export default function App() {
-  const i18n = useI18nProvider();
-  const { t } = i18n;
+  return <I18nProvider><Dashboard /></I18nProvider>;
+}
+
+function Dashboard() {
+  const { t } = useI18n();
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [tab, setTab] = useState<TopTab>('profile');
   const [importOpen, setImportOpen] = useState(false);
-  const [openedOptional, setOpenedOptional] = useState<Set<OptionalSection>>(new Set());
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
-  const [inlineImporting, setInlineImporting] = useState(false);
-  const [inlineImportErr, setInlineImportErr] = useState('');
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [importNonce, setImportNonce] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const pendingRef = useRef<{ id: string; patch: ResumePatch } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const saveInFlightRef = useRef<Promise<void> | null>(null);
   const loadRevisionRef = useRef(0);
 
-  const flushPendingSave = useCallback(async () => {
-    while (pendingRef.current) {
+  const contactWrites = useRef<Array<() => Promise<unknown>>>([]);
+
+  const flushPendingSave = useCallback(async (contactWrite?: () => Promise<unknown>) => {
+    if (contactWrite) contactWrites.current.push(contactWrite);
+    while (pendingRef.current || contactWrites.current.length) {
       clearTimeout(timerRef.current);
+      setSaveStatus('saving');
       const pending = pendingRef.current;
       saveInFlightRef.current ??= (async () => {
         try {
-          await updateResume(pending.id, pending.patch);
-          if (pendingRef.current === pending) {
-            pendingRef.current = null;
-            setSaveStatus('saved');
-            setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 1500);
+          if (pending) {
+            await updateResume(pending.id, pending.patch);
+            if (pendingRef.current === pending) pendingRef.current = null;
+          } else {
+            await contactWrites.current[0]();
+            contactWrites.current.shift();
           }
+          if (!pendingRef.current && !contactWrites.current.length) setSaveStatus('saved');
         } catch (err) {
-          if (!(err instanceof ResumeNotFoundError)) throw err;
-          if (pendingRef.current?.id === pending.id) {
-            pendingRef.current = null;
-            setSaveStatus('idle');
+          if (!(err instanceof ResumeNotFoundError)) {
+            setSaveStatus('error');
+            throw err;
           }
+          if (pending && pendingRef.current?.id === pending.id) pendingRef.current = null;
+          if (!pending) contactWrites.current.shift();
+          setSaveStatus('idle');
         } finally {
           saveInFlightRef.current = null;
         }
@@ -103,7 +98,7 @@ export default function App() {
         await flushPendingSave();
         const [all, storedActiveId] = await Promise.all([listResumes(), getActiveResumeId()]);
         if (revision !== loadRevisionRef.current) return;
-        if (pendingRef.current) continue;
+        if (pendingRef.current || contactWrites.current.length) continue;
         setResumes(all);
         setActiveId(all.find((r) => r.meta.id === storedActiveId)?.meta.id ?? all[0]?.meta.id ?? null);
         return;
@@ -113,65 +108,65 @@ export default function App() {
     }
   }, [flushPendingSave]);
 
-  const refreshActiveResume = useCallback(async () => {
-    if (!activeId) return;
-    const all = await listResumes();
-    setResumes(all);
-  }, [activeId]);
-
   const activeResume = resumes.find((r) => r.meta.id === activeId) ?? null;
-
-  const focusAnchor = useCallback((anchor?: string) => {
-    if (!anchor) return;
-    if (anchor === 'projects' || anchor === 'skills' || anchor === 'jobPreference' || anchor === 'custom') {
-      setOpenedOptional((prev) => new Set(prev).add(anchor));
-    }
-    setTimeout(() => {
-      const el = document.getElementById(`section-${anchor}`);
-      if (el && typeof el.scrollIntoView === 'function') {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    }, 40);
-  }, []);
-
-  useEffect(() => {
-    const parsed = resolveTabFromHash(window.location.hash.slice(1));
-    setTab(parsed.tab);
-    if (parsed.openImport) {
-      setImportOpen(true);
-      window.history.replaceState(null, '', '#profile');
-    } else if (parsed.anchor) {
-      focusAnchor(parsed.anchor);
-    }
-  }, [focusAnchor]);
-
-  const didSyncHash = useRef(false);
-  useEffect(() => {
-    if (!didSyncHash.current) {
-      didSyncHash.current = true;
-      return;
-    }
-    if (typeof window === 'undefined') return;
-    const nextHash = tab === 'memory' ? 'savedPages' : tab;
-    if (window.location.hash.slice(1) !== nextHash) {
-      window.history.replaceState(null, '', `#${nextHash}`);
-    }
-  }, [tab]);
 
   useEffect(() => {
     function onHashChange() {
       const parsed = resolveTabFromHash(window.location.hash.slice(1));
       setTab(parsed.tab);
-      if (parsed.openImport) setImportOpen(true);
-      if (parsed.anchor) focusAnchor(parsed.anchor);
+      setAnchor(parsed.anchor ?? null);
+      if (parsed.openImport) {
+        setImportOpen(true);
+        window.history.replaceState(null, '', '#profile');
+      }
     }
+    onHashChange();
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, [focusAnchor]);
-
-  useEffect(() => () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
   }, []);
+
+  function selectTab(next: TopTab) {
+    setAnchor(null);
+    setTab(next);
+    window.history.replaceState(null, '', next === 'memory' ? '#savedPages' : `#${next}`);
+    document.documentElement.scrollTop = 0;
+  }
+
+  const saveNow = useCallback(() => {
+    if (contactWrites.current.length) {
+      void syncResumes();
+      return;
+    }
+    if (!pendingRef.current) return;
+    void flushPendingSave().catch((err) => console.error('Profile save failed:', err));
+  }, [flushPendingSave, syncResumes]);
+
+  useEffect(() => {
+    if (!pendingRef.current && !contactWrites.current.length) setSaveStatus('idle');
+  }, [activeId]);
+
+  useEffect(() => {
+    function onVisibilityChange() {
+      if (document.hidden) saveNow();
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !event.isComposing) {
+        event.preventDefault();
+        const input = document.activeElement;
+        if (input instanceof HTMLInputElement && input.closest('#section-basic') && input.inputMode) input.blur();
+        saveNow();
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', saveNow);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      clearTimeout(timerRef.current);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', saveNow);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [saveNow]);
 
   useEffect(() => {
     const revision = loadRevisionRef.current;
@@ -190,7 +185,7 @@ export default function App() {
 
       if (revision !== loadRevisionRef.current) return;
       if (all.length === 0) {
-        const created = await createResume(i18n.t('resume.default'));
+        const created = await createResume(t('resume.default'));
         if (revision !== loadRevisionRef.current) return;
         setResumes([created]);
         setActiveId(created.meta.id);
@@ -200,27 +195,38 @@ export default function App() {
         setActiveId(all.find((r) => r.meta.id === storedActiveId)?.meta.id ?? all[0].meta.id);
       }
     }
-    void init();
+    void init().catch(() => {
+      if (revision === loadRevisionRef.current) setLoadFailed(true);
+    });
     return () => {
       chrome.storage.onChanged.removeListener(onStorageChanged);
       loadRevisionRef.current++;
     };
   }, [syncResumes]);
 
-  const handleSelectResume = useCallback(async (id: string) => {
-    await flushPendingSave();
-    setActiveId(id);
-    await setActiveResumeId(id);
+  const saveBeforeSwitch = useCallback(async () => {
+    try {
+      await flushPendingSave();
+      return true;
+    } catch {
+      return false;
+    }
   }, [flushPendingSave]);
 
+  const handleSelectResume = useCallback(async (id: string) => {
+    if (!await saveBeforeSwitch()) return;
+    setActiveId(id);
+    await setActiveResumeId(id);
+  }, [saveBeforeSwitch]);
+
   const handleCreateResume = useCallback(async () => {
-    await flushPendingSave();
-    const name = `${i18n.t('resume.default')} ${resumes.length + 1}`;
+    if (!await saveBeforeSwitch()) return;
+    const name = `${t('resume.default')} ${resumes.length + 1}`;
     const created = await createResume(name);
     setResumes((prev) => [...prev, created]);
     setActiveId(created.meta.id);
     await setActiveResumeId(created.meta.id);
-  }, [flushPendingSave, resumes.length]);
+  }, [saveBeforeSwitch, resumes.length, t]);
 
   const handleUpdate = useCallback(
     (patch: ResumePatch) => {
@@ -238,34 +244,33 @@ export default function App() {
       pendingRef.current = coalescePendingPatch(pendingRef.current, activeId, patch);
       clearTimeout(timerRef.current);
       setSaveStatus('saving');
-      timerRef.current = setTimeout(() => {
-        void flushPendingSave().catch((err) => console.error('Profile save failed:', err));
-      }, 500);
+      timerRef.current = setTimeout(saveNow, 500);
     },
-    [activeId, flushPendingSave],
+    [activeId, saveNow],
   );
 
   const handleDeleteResume = useCallback(async (id: string) => {
-    await flushPendingSave();
+    if (!await saveBeforeSwitch()) return;
     await deleteResume(id);
     const [remaining, nextActive] = await Promise.all([listResumes(), getActiveResumeId()]);
     setResumes(remaining);
     setActiveId(nextActive);
-  }, [flushPendingSave]);
+  }, [saveBeforeSwitch]);
 
   const handleRenameResume = useCallback(async (id: string, newName: string) => {
-    await flushPendingSave();
+    if (!await saveBeforeSwitch()) return;
     try {
       const updated = await renameResume(id, newName);
       setResumes((prev) => prev.map((r) => (r.meta.id === id ? updated : r)));
     } catch (err) {
       console.error('Rename failed:', err);
     }
-  }, [flushPendingSave]);
+  }, [saveBeforeSwitch]);
 
   const handleExport = useCallback(async () => {
     if (!activeId) return;
     try {
+      await flushPendingSave();
       const json = await exportResume(activeId);
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -278,53 +283,36 @@ export default function App() {
     } catch (err) {
       console.error('Export failed:', err);
     }
-  }, [activeId, resumes]);
+  }, [activeId, resumes, flushPendingSave]);
 
-  const handleInlineImport = async (file: File) => {
-    setInlineImporting(true);
-    setInlineImportErr('');
+  async function handleImport(file: File): Promise<string | null> {
+    if (!await saveBeforeSwitch()) return t('status.saveFailed');
     try {
       await importBackupFile(file);
-      await syncResumes();
     } catch (err) {
-      setInlineImportErr(t(importErrorKey(err)));
-    } finally {
-      setInlineImporting(false);
+      return t(importErrorKey(err));
     }
-  };
+    await syncResumes();
+    setImportNonce((n) => n + 1);
+    return null;
+  }
 
-  const isEmptyProfile = Boolean(activeResume && countFields(activeResume).filled === 0);
-
-  const hasProjects = Boolean(activeResume && activeResume.projects.length > 0);
-  const hasSkills = Boolean(
-    activeResume && (
-      activeResume.skills.languages.length > 0 ||
-      activeResume.skills.tools.length > 0 ||
-      activeResume.skills.certificates.length > 0
-    ),
+  const saveIndicator = saveStatus === 'error' ? (
+    <button
+      type="button"
+      onClick={() => void syncResumes()}
+      className="fp-focus flex items-center gap-1.5 rounded text-xs font-medium text-danger"
+    >
+      <WarnIcon size={15} />
+      <span role="alert">{t('status.saveFailed')}</span>
+      <span className="underline">{t('dialog.retry')}</span>
+    </button>
+  ) : (
+    <span role="status" className={`flex items-center gap-1.5 text-xs ${saveStatus === 'saved' ? 'text-success' : 'text-ink2'}`}>
+      {saveStatus === 'saved' ? <CheckIcon size={15} /> : <SaveIcon size={15} />}
+      {saveStatus === 'saving' ? t('status.saving') : saveStatus === 'saved' ? t('status.saved') : t('dashboard.autosave')}
+    </span>
   );
-  const hasJobPref = Boolean(
-    activeResume && (
-      activeResume.jobPreference.positions.length > 0 ||
-      activeResume.jobPreference.industries.length > 0 ||
-      (activeResume.jobPreference.salaryRange ?? '').trim() ||
-      (activeResume.jobPreference.jobType ?? '').trim() ||
-      (activeResume.jobPreference.availableDate ?? '').trim()
-    ),
-  );
-  const hasCustom = Boolean(activeResume && activeResume.custom.length > 0);
-
-  const showProjects = hasProjects || openedOptional.has('projects');
-  const showSkills = hasSkills || openedOptional.has('skills');
-  const showJobPref = hasJobPref || openedOptional.has('jobPreference');
-  const showCustom = hasCustom || openedOptional.has('custom');
-
-  const collapsedOptionals: Array<{ id: OptionalSection; label: string }> = [
-    ...(!showProjects ? [{ id: 'projects' as const, label: t('projects.title') }] : []),
-    ...(!showSkills ? [{ id: 'skills' as const, label: t('skills.title') }] : []),
-    ...(!showJobPref ? [{ id: 'jobPreference' as const, label: t('jobPref.title') }] : []),
-    ...(!showCustom ? [{ id: 'custom' as const, label: t('custom.title') }] : []),
-  ];
 
   const TOP_TABS: Array<{ id: TopTab; label: string }> = [
     { id: 'profile', label: t('dashboard.tab.profile') },
@@ -333,11 +321,15 @@ export default function App() {
   ];
 
   return (
-    <I18nContext.Provider value={i18n}>
+    <>
       <div className="min-h-screen bg-sunken text-ink flex flex-col">
-        <header className="sticky top-0 z-20 h-14 border-b border-line bg-canvas/95 backdrop-blur">
-          <div className="max-w-4xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 min-w-0">
+        <header className="sticky top-0 z-20 border-b border-line bg-canvas/95 backdrop-blur">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 grid grid-cols-[1fr_auto] md:grid-cols-[1fr_auto_1fr] items-center gap-x-3 h-[103px] md:h-[55px]">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="hidden sm:flex items-center gap-2 shrink-0">
+                <img src="/icon/48.png" alt="" width="26" height="26" />
+                <span className="hidden lg:block text-base font-semibold tracking-tight">{t('app.name')}</span>
+              </div>
               <ResumeSelector
                 resumes={resumes}
                 activeId={activeId}
@@ -349,7 +341,7 @@ export default function App() {
               />
             </div>
 
-            <nav role="tablist" className="inline-flex rounded-xl bg-fill p-1 gap-0.5 shrink-0">
+            <nav role="tablist" className="row-start-2 col-span-2 md:row-start-1 md:col-start-2 md:col-span-1 flex rounded-xl bg-fill p-1 gap-0.5">
               {TOP_TABS.map((item) => {
                 const active = tab === item.id;
                 return (
@@ -358,8 +350,8 @@ export default function App() {
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setTab(item.id)}
-                    className={`fp-focus px-3.5 py-1.5 rounded-lg text-xs transition-all ${
+                    onClick={() => selectTab(item.id)}
+                    className={`fp-focus flex-1 md:flex-none px-1.5 sm:px-3.5 py-1.5 rounded-lg text-xs transition-all ${
                       active ? 'bg-canvas text-ink font-semibold shadow-xs' : 'text-ink2 hover:text-ink'
                     }`}
                   >
@@ -369,16 +361,11 @@ export default function App() {
               })}
             </nav>
 
-            <div className="flex items-center gap-2.5 shrink-0">
-              {saveStatus !== 'idle' && (
-                <span className={`hidden sm:inline text-xs font-medium ${saveStatus === 'saved' ? 'text-success' : 'text-ink3'}`}>
-                  {saveStatus === 'saving' ? t('status.saving') : t('status.saved')}
-                </span>
-              )}
+            <div className="flex items-center gap-2.5 justify-self-end">
               <button
                 type="button"
                 onClick={() => setImportOpen(true)}
-                className="fp-focus h-8 px-3 rounded-full text-xs font-semibold bg-primary text-on-primary hover:bg-primary-hover transition-colors inline-flex items-center gap-1.5 shadow-xs"
+                className="fp-focus h-8 px-3 rounded-lg text-xs font-semibold bg-primary text-on-primary hover:bg-primary-hover transition-colors inline-flex items-center gap-1.5 shadow-xs"
               >
                 <UploadIcon size={13} />
                 <span>{t('dashboard.import')}</span>
@@ -398,9 +385,10 @@ export default function App() {
         </header>
 
         <main className="flex-1 w-full">
-          <div className="max-w-3xl mx-auto px-4 sm:px-8 py-7">
+          <div className={`mx-auto px-4 sm:px-6 py-5 lg:py-6 ${tab === 'profile' ? 'max-w-3xl lg:max-w-5xl' : 'max-w-3xl'}`}>
+            {tab !== 'profile' && saveStatus === 'error' && <div className="mb-4">{saveIndicator}</div>}
             <SectionErrorBoundary
-              key={tab === 'profile' ? activeId : tab}
+              key={`${tab === 'profile' ? activeId : tab}-${importNonce}`}
               resetKey={tab}
               fallbackTitle={t('section.error.title')}
               fallbackHint={t('section.error.hint')}
@@ -413,119 +401,28 @@ export default function App() {
                 <SavedPagesSection />
               ) : !activeResume ? (
                 <div className="fp-card p-8 flex items-center justify-center text-ink2 text-sm">
-                  {t('popup.noResume')}
+                  {loadFailed ? (
+                    <button
+                      type="button"
+                      className="fp-focus text-danger inline-flex gap-2"
+                      onClick={() => window.location.reload()}
+                    >
+                      {t('section.error.title')}
+                      <span className="underline">{t('dialog.retry')}</span>
+                    </button>
+                  ) : t('settings.loading')}
                 </div>
               ) : (
-                <div className="space-y-6">
-                  {isEmptyProfile && (
-                    <DropImportZone
-                      variant="inline"
-                      loading={inlineImporting}
-                      title={inlineImporting ? t('import.parsing') : t('dashboard.onboarding.title')}
-                      subtitle={t('dashboard.onboarding.desc')}
-                      error={inlineImportErr}
-                      onFile={(f) => { void handleInlineImport(f); }}
-                    />
-                  )}
-
-                  <section id="section-basic" className="scroll-mt-20">
-                    <h2 className="text-xs font-semibold text-ink2 uppercase tracking-wider mb-2.5 px-1">
-                      {t('dashboard.section.essential')}
-                    </h2>
-                    <BasicInfoSection
-                      data={activeResume.basic}
-                      onChange={(patch) => handleUpdate({ basic: patch })}
-                      flushPendingSave={flushPendingSave}
-                      refreshFromStorage={refreshActiveResume}
-                    />
-                  </section>
-
-                  <section id="section-education" className="scroll-mt-20">
-                    <h2 className="text-xs font-semibold text-ink2 uppercase tracking-wider mb-2.5 px-1">
-                      {t('education.title')}
-                    </h2>
-                    <EducationSection
-                      data={activeResume.education}
-                      onChange={(items) => handleUpdate({ education: items })}
-                    />
-                  </section>
-
-                  <section id="section-work" className="scroll-mt-20">
-                    <h2 className="text-xs font-semibold text-ink2 uppercase tracking-wider mb-2.5 px-1">
-                      {t('work.title')}
-                    </h2>
-                    <WorkSection
-                      data={activeResume.work}
-                      onChange={(items) => handleUpdate({ work: items })}
-                    />
-                  </section>
-
-                  {showProjects && (
-                    <section id="section-projects" className="scroll-mt-20">
-                      <h2 className="text-xs font-semibold text-ink2 uppercase tracking-wider mb-2.5 px-1">
-                        {t('projects.title')}
-                      </h2>
-                      <ProjectsSection
-                        data={activeResume.projects}
-                        onChange={(items) => handleUpdate({ projects: items })}
-                      />
-                    </section>
-                  )}
-
-                  {showSkills && (
-                    <section id="section-skills" className="scroll-mt-20">
-                      <h2 className="text-xs font-semibold text-ink2 uppercase tracking-wider mb-2.5 px-1">
-                        {t('skills.title')}
-                      </h2>
-                      <SkillsSection
-                        data={activeResume.skills}
-                        onChange={(patch) => handleUpdate({ skills: { ...activeResume.skills, ...patch } })}
-                      />
-                    </section>
-                  )}
-
-                  {showJobPref && (
-                    <section id="section-jobPreference" className="scroll-mt-20">
-                      <h2 className="text-xs font-semibold text-ink2 uppercase tracking-wider mb-2.5 px-1">
-                        {t('jobPref.title')}
-                      </h2>
-                      <JobPreferenceSection
-                        data={activeResume.jobPreference}
-                        onChange={(patch) =>
-                          handleUpdate({ jobPreference: { ...activeResume.jobPreference, ...patch } })
-                        }
-                      />
-                    </section>
-                  )}
-
-                  {showCustom && (
-                    <section id="section-custom" className="scroll-mt-20">
-                      <h2 className="text-xs font-semibold text-ink2 uppercase tracking-wider mb-2.5 px-1">
-                        {t('custom.title')}
-                      </h2>
-                      <CustomFieldsSection
-                        data={activeResume.custom}
-                        onChange={(items) => handleUpdate({ custom: items })}
-                      />
-                    </section>
-                  )}
-
-                  {collapsedOptionals.length > 0 && (
-                    <div className="pt-2 flex flex-wrap items-center gap-2">
-                      {collapsedOptionals.map((sec) => (
-                        <button
-                          key={sec.id}
-                          type="button"
-                          onClick={() => setOpenedOptional((prev) => new Set(prev).add(sec.id))}
-                          className="fp-focus px-3.5 py-2 rounded-xl border border-dashed border-line bg-canvas text-xs font-medium text-ink2 hover:border-primary hover:text-link hover:bg-tint/40 transition-colors inline-flex items-center gap-1.5"
-                        >
-                          <PlusIcon size={13} />
-                          <span>{sec.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <ProfileEditor
+                  resume={activeResume}
+                  anchor={anchor}
+                  onNavigate={setAnchor}
+                  onUpdate={handleUpdate}
+                  flushPendingSave={flushPendingSave}
+                  refreshFromStorage={syncResumes}
+                  onImport={handleImport}
+                  saveIndicator={saveIndicator}
+                />
               )}
             </SectionErrorBoundary>
           </div>
@@ -534,10 +431,10 @@ export default function App() {
         {importOpen && (
           <ImportDialog
             onClose={() => setImportOpen(false)}
-            onImported={syncResumes}
+            onImport={handleImport}
           />
         )}
       </div>
-    </I18nContext.Provider>
+    </>
   );
 }

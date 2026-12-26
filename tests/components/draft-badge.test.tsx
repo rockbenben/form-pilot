@@ -72,10 +72,12 @@ describe('unified capsule draft restore and receipt', () => {
     }
   });
 
-  it('says nothing came back when nothing came back', async () => {
+  it('says nothing came back when nothing came back and offers 1-click draft deletion', async () => {
+    const onDeleteDraft = vi.fn().mockResolvedValue(undefined);
     view = createToolbarView(host, {
       ...baseProps,
       onRestoreDraft: async () => ({ filled: 0, total: 9 }),
+      onDeleteDraft,
     });
 
     buttonNamed('恢复草稿 · 9 项')?.click();
@@ -83,6 +85,10 @@ describe('unified capsule draft restore and receipt', () => {
     await Promise.resolve();
     expect(text()).toContain('对不上');
     expect(text()).not.toContain('已恢复 0/9');
+    const delBtn = buttonNamed('删除草稿');
+    expect(delBtn).toBeTruthy();
+    delBtn?.click();
+    expect(onDeleteDraft).toHaveBeenCalledTimes(1);
   });
 
   it('hides in one click and offers undo plus never-on-site', () => {
@@ -114,5 +120,37 @@ describe('unified capsule draft restore and receipt', () => {
     await Promise.resolve();
     expect(text()).toContain('已填 12 项');
     expect(host.querySelector('.fp-bubble')).toBeNull();
+  });
+
+  it('lets the user reach the last missing field, then reopen or dismiss the review', () => {
+    view = createToolbarView(host, {
+      ...baseProps,
+      initialDraftCount: null,
+      onRestoreDraft: async () => ({ filled: 0, total: 0 }),
+    });
+    const fields = Array.from({ length: 9 }, () => document.createElement('input'));
+    host.append(...fields);
+    view.setFillResult({
+      filled: 0, uncertain: 0, empty: fields.length, unrecognized: 0,
+      items: fields.map((element, i) => ({
+        element, label: `School ${i + 1}`, resumePath: `education.${i}.school`,
+        status: 'empty', confidence: 1, source: 'heuristic',
+      })),
+    });
+    expect(buttonNamed('School 9')).toBeTruthy();
+    buttonNamed('School 9')!.click();
+    expect(document.activeElement).toBe(fields[8]);
+    expect(buttonNamed('School 1')).toBeUndefined();
+    view.setDirty(true);
+    const toggle = buttonNamed('0/9 · 9 项待处理')!;
+    toggle.focus();
+    view.setDirty(true);
+    expect(document.activeElement).toBe(toggle);
+    toggle.click();
+    const item = buttonNamed('School 9')!;
+    item.focus();
+    item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(buttonNamed('School 9')).toBeUndefined();
+    expect(document.activeElement).toBe(buttonNamed('0/9 · 9 项待处理'));
   });
 });
