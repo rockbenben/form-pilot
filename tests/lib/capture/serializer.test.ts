@@ -179,6 +179,22 @@ describe('serializeFields', () => {
     expect(fields[0].label).toBe('年龄');
   });
 
+  it('keeps credentials, payment details and OTPs out of automatic and explicit snapshots', () => {
+    document.body.innerHTML = `
+      <label>Code<input autocomplete="one-time-code" value="123456"></label>
+      <label>Number<input autocomplete="section-pay billing CC-NUMBER" value="4111"></label>
+      <input autocomplete="cc-csc" value="123"><input autocomplete="new-password" value="secret">
+      <input autocomplete="current-password" value="old"><input type="password" value="pass">
+      <input id="otp" value="654321"><input title="验证码" value="999999">
+      <label>City<input value="Paris"></label>`;
+    for (const nonEmptyOnly of [true, false]) {
+      const { fields } = serializeFields(document, { skipSensitive: true, nonEmptyOnly });
+      expect(fields.map(f => f.value)).toEqual(['Paris']);
+    }
+    expect(serializeFields(document, { skipSensitive: false }).fields.map(f => f.value))
+      .toEqual(['654321', '999999', 'Paris']);
+  });
+
   it('skips sensitive labels when skipSensitive=true', () => {
     document.body.innerHTML = `
       <label for="id">身份证号</label>

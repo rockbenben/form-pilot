@@ -50,18 +50,26 @@ function isExpired(snap: DraftSnapshot, now = Date.now()): boolean {
 }
 
 /**
- * Save (overwrite) the draft for the given URL. Opportunistically GC expired
- * entries in the same write so long-unused URLs don't silently hog storage
- * quota even for users who never open the Dashboard listing.
+ * Explicit saves replace the snapshot. Autosaves pass the last draft written
+ * by this page (null after navigation), never a draft merely read for display.
+ * Refuse to replace an outstanding draft or another page's newer revision.
  */
-export async function saveDraft(url: string, fields: CapturedField[]): Promise<void> {
+export async function saveDraft(
+  url: string, fields: CapturedField[], previous?: DraftSnapshot | null,
+): Promise<DraftSnapshot | null> {
   const all = await readAll();
   const now = Date.now();
   for (const [u, snap] of Object.entries(all)) {
     if (isExpired(snap, now)) delete all[u];
   }
-  all[url] = { url, savedAt: now, fields };
+  const current = all[url];
+  if (previous !== undefined && current &&
+      (previous?.url !== url || previous.savedAt !== current.savedAt)) return null;
+  // Two commits can land within the same millisecond.
+  const savedAt = current ? Math.max(now, current.savedAt + 1) : now;
+  all[url] = { url, savedAt, fields };
   await writeAll(all);
+  return all[url];
 }
 
 /** Return the non-expired draft for a URL, or null. */
@@ -73,9 +81,10 @@ export async function getDraft(url: string): Promise<DraftSnapshot | null> {
   return d;
 }
 
-/** Delete the draft for a URL (no-op if missing). */
-export async function deleteDraft(url: string): Promise<void> {
+/** A slow restore must not consume a draft saved while it was filling controls. */
+export async function deleteDraft(url: string, restored?: DraftSnapshot): Promise<void> {
   const all = await readAll();
+  if (restored && (restored.url !== url || all[url]?.savedAt !== restored.savedAt)) return;
   if (url in all) {
     delete all[url];
     await writeAll(all);

@@ -1,5 +1,5 @@
 import type { CapturedField, CapturedFieldKind } from './types';
-import { isSensitiveLabel, MAX_FIELD_SIZE, MAX_TOTAL_SIZE } from './sensitive';
+import { isProtectedControl, MAX_FIELD_SIZE, MAX_TOTAL_SIZE } from './sensitive';
 import { detectElementKind, readElementValue as readVal, MULTI_VALUE_SEPARATOR } from './element-value';
 import {
   buildSelectorIndexed,
@@ -120,7 +120,7 @@ export function serializeFields(doc: Document, opts: SerializeOptions): Serializ
       continue;
     }
 
-    if (opts.skipSensitive && isSensitiveLabel(`${labelText} ${name} ${placeholder} ${aria}`)) {
+    if (isProtectedControl(el, opts.skipSensitive, labelText)) {
       skipped++;
       continue;
     }

@@ -14,6 +14,26 @@ const fields: CapturedField[] = [
 ];
 
 describe('draft-store', () => {
+  it('allows repeated autosaves only for a draft written by this page', async () => {
+    const url = 'https://a.com/apply';
+    const next = [{ ...fields[0], value: '2' }];
+    const first = await saveDraft(url, fields, null);
+    expect(first).toEqual(await getDraft(url));
+    const second = await saveDraft(url, next, first);
+    expect((await getDraft(url))?.fields).toEqual(next);
+    // A reload has no ownership, even when the toolbar has read the saved draft.
+    const partial = [{ ...fields[0], selector: '#b', signature: 's2', value: '3' }];
+    expect(await saveDraft(url, partial, null)).toBeNull();
+    expect(await getDraft(url)).toEqual(second);
+    // A manual save in another tab supersedes this page's last autosave.
+    await saveDraft(url, fields);
+    expect(await saveDraft(url, partial, second)).toBeNull();
+    await deleteDraft(url, second!);
+    expect((await getDraft(url))?.fields).toEqual(fields);
+    await deleteDraft(url);
+    expect(await saveDraft(url, partial, null)).toMatchObject({ fields: partial });
+  });
+
   it('saves and retrieves a draft', async () => {
     await saveDraft('https://a.com/x', fields);
     const d = await getDraft('https://a.com/x');

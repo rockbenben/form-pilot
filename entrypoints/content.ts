@@ -33,7 +33,7 @@ import type { FillResult, FillStatus } from '@/lib/engine/adapters/types';
 import { STATUS_HEX } from '@/lib/ui/field-status';
 import type { Resume, Settings } from '@/lib/storage/types';
 import { createEmptyResume } from '@/lib/storage/types';
-import type { DraftSnapshot, PageMemoryEntry } from '@/lib/capture/types';
+import type { CapturedField, DraftSnapshot, PageMemoryEntry } from '@/lib/capture/types';
 import {
   bumpFormHitsBatch,
   bumpProfileHitsBatch,
@@ -111,6 +111,7 @@ export default defineContentScript({
 
     let hasActive = false;
     let currentDraft: DraftSnapshot | null = null;
+    let lastWrittenDraft: DraftSnapshot | null = null;
     let pageDirty = false;
     let hidden = false;
     let promptOnly = false;
@@ -561,15 +562,23 @@ export default defineContentScript({
       }
     }
 
+    async function checkpointDraft(fields: CapturedField[], explicit = false) {
+      clearTimeout(autoDraftTimer);
+      const href = location.href;
+      const saved = await saveDraft(normalizeUrlForDraft(href), fields, explicit ? undefined : lastWrittenDraft);
+      if (saved && location.href === href) {
+        lastWrittenDraft = saved;
+        currentDraft = saved;
+      }
+    }
+
     async function handleSaveDraft(): Promise<{ ok: boolean; msg: string; empty?: boolean }> {
       const { fields, skipped } = serializeFields(document, { skipSensitive, nonEmptyOnly: true });
       if (fields.length === 0) {
         return { ok: false, empty: true, msg: t('capture.toast.nothingToRemember') };
       }
       try {
-        const url = normalizeUrlForDraft(window.location.href);
-        await saveDraft(url, fields);
-        currentDraft = { url, savedAt: Date.now(), fields };
+        await checkpointDraft(fields, true);
         const msg = skipped > 0
           ? t('capture.toast.draft.partial', { n: fields.length, m: skipped })
           : t('capture.toast.draft.saved', { n: fields.length });
@@ -584,7 +593,7 @@ export default defineContentScript({
       if (!id) return { ok: false, msg: t('capture.toast.noActiveResume') };
       const adapter = findAdapter(window.location.href);
       const items = await scanFields(document, adapter);
-      const pairs = collectWriteBack(items);
+      const pairs = collectWriteBack(items, skipSensitive);
       if (pairs.length === 0) return { ok: false, msg: t('capture.toast.nothingToWriteBack') };
       const res = await writeBackToResume(id, pairs, window.location.href);
       if (res.ok) {
@@ -664,9 +673,7 @@ export default defineContentScript({
         await savePageMemory(memUrl, fields);
         await saveFormEntries(fields, memUrl);
 
-        const draftUrl = normalizeUrlForDraft(window.location.href);
-        saveDraft(draftUrl, fields).catch(() => { /* best effort draft checkpoint */ });
-        currentDraft = { url: draftUrl, savedAt: Date.now(), fields };
+        checkpointDraft(fields).catch(() => { /* best effort draft checkpoint */ });
 
         pageDirty = false;
         toolbar?.setDirty(false);
@@ -675,7 +682,7 @@ export default defineContentScript({
         if (hasActive || (await fetchActiveResume())) {
           const adapter = findAdapter(window.location.href);
           const scanned = await scanFields(document, adapter);
-          canSyncProfile = collectWriteBack(scanned).length > 0;
+          canSyncProfile = collectWriteBack(scanned, skipSensitive).length > 0;
         }
         return {
           ok: true,
@@ -687,13 +694,11 @@ export default defineContentScript({
       }
     }
 
-    async function restoreDraftInternal(alsoFill: boolean): Promise<{ filled: number; total: number }> {
+    async function restoreDraftInternal(alsoFill: boolean, loaded?: DraftSnapshot): Promise<{ filled: number; total: number }> {
+      clearTimeout(autoDraftTimer);
       const url = normalizeUrlForDraft(window.location.href);
-      let snapshot = currentDraft && currentDraft.url === url ? currentDraft : null;
-      if (!snapshot) {
-        snapshot = await getDraft(url).catch(() => null);
-      }
-      if (!snapshot) return { filled: 0, total: 0 };
+      const snapshot = loaded ?? await getDraft(url).catch(() => null);
+      if (!snapshot || snapshot.url !== url) return { filled: 0, total: 0 };
       programmaticFill = true;
       try {
         const policies = await loadPolicies(await getActiveResumeId());
@@ -703,12 +708,14 @@ export default defineContentScript({
           for (const [id, target] of page.targets) fieldKeys.set(page.plan[id].scan.element, target.field);
         }
         const { restored, missing, elements } = await restoreFieldsAsync(document, snapshot.fields, {
+          skipSensitive,
           skipEmpty: true,
           canRestore: el => fillMode(policies, location.origin, fieldKeys.get(el)) !== 'never',
         });
         paintDraftHighlights(elements);
         if (restored > 0 && missing === 0) {
-          await deleteDraft(url).catch(() => {});
+          await deleteDraft(url, snapshot).catch(() => {});
+          lastWrittenDraft = null;
           currentDraft = null;
         }
         if (alsoFill) {
@@ -721,8 +728,10 @@ export default defineContentScript({
     }
 
     async function deleteCurrentDraft(): Promise<void> {
+      clearTimeout(autoDraftTimer);
       const url = normalizeUrlForDraft(window.location.href);
       await deleteDraft(url).catch(() => {});
+      lastWrittenDraft = null;
       currentDraft = null;
       toolbar?.setDraftCount(null);
     }
@@ -757,7 +766,7 @@ export default defineContentScript({
 
     function restorableDraftCount(snapshot: DraftSnapshot | null = currentDraft): number | null {
       if (!snapshot) return null;
-      const n = countRestorableDraftFields(document, snapshot.fields);
+      const n = countRestorableDraftFields(document, snapshot.fields, { skipSensitive });
       return n > 0 ? n : null;
     }
 
@@ -779,7 +788,7 @@ export default defineContentScript({
 
       const [snapshot, activeResume, memEntries] = await pending;
       currentDraft = snapshot;
-      const restorable = snapshot ? countRestorableDraftFields(document, snapshot.fields) : 0;
+      const restorable = restorableDraftCount(snapshot) ?? 0;
       const hasDraft = restorable > 0;
       const hasMemory = memEntries.length > 0;
       const profileHasData = activeResume ? countFields(activeResume).filled > 0 : false;
@@ -921,10 +930,7 @@ export default defineContentScript({
         if (!mounted || !autoDraft || currentOverride === 'never') return;
         const { fields } = serializeFields(document, { skipSensitive, nonEmptyOnly: true });
         if (fields.length === 0) return;
-        const url = normalizeUrlForDraft(window.location.href);
-        saveDraft(url, fields)
-          .then(() => { currentDraft = { url, savedAt: Date.now(), fields }; })
-          .catch(() => { /* ignore */ });
+        checkpointDraft(fields).catch(() => { /* ignore */ });
       }, 1500);
     };
 
@@ -1045,6 +1051,7 @@ export default defineContentScript({
       cleanupObservers = observeFormChanges(ctx, () => {
         void syncDraftToCapsule().catch(() => {});
       }, () => {
+        lastWrittenDraft = null;
         discardReview();
         resetManual();
         popupResult = null;
@@ -1614,7 +1621,7 @@ export default defineContentScript({
           if (!snapshot) return { ok: false, msg: t('savedPages.drafts.empty') };
           currentDraft = snapshot;
           await ensureMounted(null);
-          const { filled, total } = await restoreDraftInternal(message.alsoFill ?? false);
+          const { filled, total } = await restoreDraftInternal(message.alsoFill ?? false, snapshot);
           toolbar?.setDraftCount(null);
           return { ok: true, msg: restoredMessage(t, filled, total) };
         })().then((r) => sendResponse(r)).catch(() => sendResponse({ ok: false }));

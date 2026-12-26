@@ -41,11 +41,11 @@ FormPilot can remember answers from a form you’ve filled in or use details you
 
 **Multi-value fields with a picker.** Got a personal phone and a work phone? A personal email and a school email? FormPilot keeps all of them. A small ▾ appears next to the field so you can switch on the fly. It remembers which one you used where (your work email on Workday, your personal on Lagou).
 
-**Draft save and restore.** Half-filled a long application, got interrupted? 💾 → Save Draft. Come back tomorrow, restore in one click. Per-URL, 30-day keep.
+**Draft save and restore.** Drafts are kept for 30 days per URL. When you reopen a form, autosave pauses until you restore or delete the previous draft. Choose **Restore draft** before you continue typing.
 
 **Works without fighting weird widgets.** Chinese recruiter sites love custom radio libraries (jqradio, iCheck, Select2, wjx). FormPilot clicks the visible widget the way a user would, instead of just stuffing the hidden input. Group headings ("性别", "民族") get resolved even when the site doesn't wire `<label for>` properly.
 
-**Sensitive fields stay untouched.** ID numbers, captchas, passwords, bank cards are skipped by default. You opt in per-site if you want those saved.
+**Sensitive fields are skipped by default.** FormPilot checks labels and field attributes for ID numbers, verification codes and payment details. Even with filtering off, it skips password inputs and fields marked with password, one-time code or payment card `autocomplete` tokens.
 
 ## Install
 

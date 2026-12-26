@@ -20,6 +20,14 @@ function item(
 }
 
 describe('collectWriteBack', () => {
+  it('rejects protected controls even if the scanner recognized a profile path', () => {
+    document.body.innerHTML = '<input autocomplete="cc-number" value="4111"><input title="验证码" value="123">';
+    const items = Array.from(document.querySelectorAll('input'), element =>
+      item({ element, resumePath: 'basic.phone' }));
+    expect(collectWriteBack(items)).toEqual([]);
+    expect(collectWriteBack(items, false)).toEqual([{ resumePath: 'basic.phone', value: '123' }]);
+  });
+
   it('aggregates page values by resumePath, last non-empty wins', () => {
     document.body.innerHTML = `
       <input id="e1" value="a@x.com">

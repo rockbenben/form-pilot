@@ -2,6 +2,7 @@
 import type { Resume } from '@/lib/storage/types';
 import type { ScannedItem } from '@/lib/engine/scanner';
 import { readElementValue } from './element-value';
+import { isProtectedControl } from './sensitive';
 
 export interface WriteBackPair {
   resumePath: string;
@@ -13,11 +14,11 @@ export interface WriteBackPair {
  * Same resumePath appearing multiple times: last non-empty value wins.
  * Unrecognized items and empty values are ignored.
  */
-export function collectWriteBack(items: ScannedItem[]): WriteBackPair[] {
+export function collectWriteBack(items: ScannedItem[], skipSensitive = true): WriteBackPair[] {
   const map = new Map<string, string>();
   for (const it of items) {
     if (it.status !== 'recognized') continue;
-    if (!it.resumePath) continue;
+    if (!it.resumePath || isProtectedControl(it.element, skipSensitive, it.label, it.signals?.labelText)) continue;
     const v = readElementValue(it.element);
     if (!v) continue;
     map.set(it.resumePath, v);

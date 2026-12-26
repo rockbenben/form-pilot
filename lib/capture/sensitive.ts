@@ -24,3 +24,16 @@ export function isSensitiveLabel(text: string): boolean {
   if (!text || !text.trim()) return false;
   return SENSITIVE_PATTERNS.some((re) => re.test(text));
 }
+
+export function hasProtectedAutocomplete(el: Element): boolean {
+  const autocomplete = el.getAttribute('autocomplete') ?? '';
+  return /\b(?:one-time-code|cc-\w+|current-password|new-password)\b/i.test(autocomplete);
+}
+
+/** Explicit browser credential/payment hints are protected even with label filtering off. */
+export function isProtectedControl(el: Element, skipSensitive: boolean, ...labels: (string | null | undefined)[]): boolean {
+  if (el.matches('input[type=password],input[type=hidden],input[type=file]') || hasProtectedAutocomplete(el)) return true;
+  return skipSensitive && isSensitiveLabel([
+    ...labels, el.id, ...['name', 'aria-label', 'placeholder', 'title'].map(k => el.getAttribute(k)),
+  ].join(' '));
+}

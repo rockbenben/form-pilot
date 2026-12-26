@@ -2,8 +2,10 @@ import type { CapturedField } from './types';
 import { setNativeValue, setNativeChecked } from './native-set';
 import { detectElementKind, readElementValue, MULTI_VALUE_SEPARATOR } from './element-value';
 import { cssEscape } from './css-escape';
+import { hasProtectedAutocomplete, isProtectedControl } from './sensitive';
 import {
   computeSignatureIndexed,
+  findLabelTextIndexed,
   indexDocument,
   isCustomSelectSelection,
   textWithoutControls,
@@ -17,6 +19,7 @@ import {
 import { detectInputType } from '@/lib/engine/heuristic/signals';
 
 export interface RestoreOptions {
+  skipSensitive?: boolean;
   sigMatcher?: (el: Element) => string;
   marker?: string;
   /** Ignore empty non-checkbox fields and unchecked checkboxes that are already unchecked. */
@@ -91,6 +94,12 @@ function resolveTargetElement(
 function isLegacyEmptyField(f: CapturedField): boolean {
   if (f.kind === 'checkbox') return false;
   return f.value.trim().length === 0;
+}
+
+function canRestoreTarget(el: Element, field: CapturedField, opts: RestoreOptions): boolean {
+  // Old drafts may predate sensitive-field filtering, and selectors can be reused.
+  return !isProtectedControl(el, opts.skipSensitive ?? true, field.label, findLabelTextIndexed(el))
+    && (!opts.canRestore || opts.canRestore(el));
 }
 
 function findMatchingRadio(
@@ -199,7 +208,7 @@ export function countRestorableDraftFields(
     if (isLegacyEmptyField(f)) continue;
     const el = resolveTargetElement(doc, f, getGroups);
     if (!el) continue;
-    if (canRestoreElementDiff(el, f)) count += 1;
+    if (canRestoreTarget(el, f, opts) && canRestoreElementDiff(el, f)) count += 1;
   }
   return count;
 }
@@ -220,7 +229,10 @@ export function restoreFields(
     if (opts.skipEmpty && isLegacyEmptyField(f)) continue;
 
     const el = resolveTargetElement(doc, f, getGroups);
-    if (!el || (opts.canRestore && !opts.canRestore(el))) { missing++; continue; }
+    // A legacy OTP or card entry can never be restored. Don't leave the
+    // entire draft pending once all its ordinary fields have been restored.
+    if (el && hasProtectedAutocomplete(el)) continue;
+    if (!el || !canRestoreTarget(el, f, opts)) { missing++; continue; }
 
     if (opts.skipEmpty && f.kind === 'checkbox' && f.value !== 'true' && !(el as HTMLInputElement).checked) {
       continue;
@@ -257,7 +269,8 @@ export async function restoreFieldsAsync(
     if (opts.skipEmpty && isLegacyEmptyField(f)) continue;
 
     const el = resolveTargetElement(doc, f, getGroups);
-    if (!el || (opts.canRestore && !opts.canRestore(el))) { missing++; continue; }
+    if (el && hasProtectedAutocomplete(el)) continue;
+    if (!el || !canRestoreTarget(el, f, opts)) { missing++; continue; }
 
     if (opts.skipEmpty && f.kind === 'checkbox' && f.value !== 'true' && !(el as HTMLInputElement).checked) {
       continue;

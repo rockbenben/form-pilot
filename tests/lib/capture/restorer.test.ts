@@ -11,6 +11,31 @@ import type { CapturedField } from '@/lib/capture/types';
 beforeEach(() => { document.body.innerHTML = ''; });
 
 describe('restoreFields', () => {
+  it('does not advertise or restore legacy drafts into sensitive controls', async () => {
+    document.body.innerHTML = '<input id="a" autocomplete="one-time-code"><input id="b" autocomplete="cc-number">' +
+      '<label>验证码<input id="c"></label><input id="d" type="password"><input id="e" title="City">';
+    const fields = ['a', 'b', 'c', 'd', 'e'].map(id => ({
+      selector: '#' + id, index: 0, kind: 'text' as const, value: '123', signature: id, label: 'Code',
+    }));
+    expect(countRestorableDraftFields(document, fields)).toBe(1);
+    for (const restore of [restoreFields, restoreFieldsAsync]) {
+      expect(await restore(document, fields)).toMatchObject({ restored: 1, missing: 2 });
+      expect(Array.from(document.querySelectorAll('input'), el => el.value)).toEqual(['', '', '', '', '123']);
+      document.querySelector<HTMLInputElement>('#e')!.value = '';
+    }
+  });
+
+  it('lets a legacy draft finish after restoring all ordinary fields alongside an OTP', async () => {
+    document.body.innerHTML = '<input id="city"><input id="code" autocomplete="one-time-code">';
+    const fields = [
+      { selector: '#city', index: 0, kind: 'text' as const, value: 'Paris', signature: 'a', label: 'City' },
+      { selector: '#code', index: 0, kind: 'text' as const, value: '123456', signature: 'b', label: 'Code' },
+    ];
+    expect(await restoreFieldsAsync(document, fields, { skipEmpty: true }))
+      .toMatchObject({ restored: 1, missing: 0 });
+    expect(Array.from(document.querySelectorAll('input'), el => el.value)).toEqual(['Paris', '']);
+  });
+
   it('restores text input value and dispatches input/change events', () => {
     document.body.innerHTML = `<input id="n" type="text">`;
     const el = document.getElementById('n') as HTMLInputElement;
