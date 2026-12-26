@@ -1,12 +1,17 @@
-import type { Resume, Settings } from './types';
+import type { Settings } from './types';
 import { isRecord } from './coerce';
 import { isResumeBackup } from './resume-schema';
+import { exportMappingData, mergeUnassignedMappings } from './mapping-store';
 import {
   getActiveResumeId,
   importResume,
   importResumesBatch,
   INVALID_BACKUP_ERROR,
   listResumes,
+  type MappingBackup,
+  parseMappingBackup,
+  type ProfileBackup,
+  withFieldMappings,
 } from './resume-store';
 import { getSettings, normalizeSettings, updateSettings } from './settings-store';
 import {
@@ -26,11 +31,12 @@ import {
 
 export const FULL_BACKUP_FORMAT = 'formpilot-backup' as const;
 
-export interface FullBackup {
+/** Top-level matches and history belong to the unassigned collection. */
+export interface FullBackup extends MappingBackup {
   format: typeof FULL_BACKUP_FORMAT;
   version: 1;
   exportedAt: number;
-  resumes: Resume[];
+  resumes: ProfileBackup[];
   activeResumeId: string | null;
   settings: Settings;
   formEntries: FormEntriesMap;
@@ -45,12 +51,10 @@ const OPTIONAL_RECORD_KEYS = [
   'profileDomainPrefs',
 ] as const;
 
-export function isFullBackup(v: unknown): v is Record<string, unknown> {
+function hasBackupShape(v: unknown): v is Record<string, unknown> & { resumes: unknown[] } {
   if (!isRecord(v)) return false;
   if (v.format !== FULL_BACKUP_FORMAT) return false;
-  if (!Array.isArray(v.resumes) || !v.resumes.every((item) => isResumeBackup(item))) {
-    return false;
-  }
+  if (!Array.isArray(v.resumes)) return false;
   if (
     'activeResumeId' in v &&
     v.activeResumeId !== undefined &&
@@ -67,16 +71,23 @@ export function isFullBackup(v: unknown): v is Record<string, unknown> {
   return true;
 }
 
+export function isFullBackup(v: unknown): v is Record<string, unknown> {
+  return hasBackupShape(v) && !!parseMappingBackup(v) &&
+    v.resumes.every(item => isResumeBackup(item) && !!parseMappingBackup(item));
+}
+
 export async function exportFullBackup(): Promise<string> {
   const [
     resumes,
+    unassigned,
     activeResumeId,
     settings,
     formEntries,
     fieldDomainPrefs,
     profileDomainPrefs,
   ] = await Promise.all([
-    listResumes(),
+    listResumes().then((all) => Promise.all(all.map(withFieldMappings))),
+    exportMappingData(null),
     getActiveResumeId(),
     getSettings(),
     listFormEntries(),
@@ -89,6 +100,7 @@ export async function exportFullBackup(): Promise<string> {
     version: 1,
     exportedAt: Date.now(),
     resumes,
+    ...unassigned,
     activeResumeId,
     settings,
     formEntries,
@@ -107,12 +119,15 @@ export async function importBackupJson(json: string): Promise<{ kind: 'full' | '
   }
 
   if (isRecord(raw) && raw.format === FULL_BACKUP_FORMAT) {
-    if (!isFullBackup(raw)) {
-      throw new Error(INVALID_BACKUP_ERROR);
-    }
-
+    // Validate the envelope and unassigned history first. importResumesBatch
+    // validates each profile before any writes, decoding large histories once.
+    if (!hasBackupShape(raw)) throw new Error(INVALID_BACKUP_ERROR);
+    const unassigned = parseMappingBackup(raw);
+    if (!unassigned) throw new Error(INVALID_BACKUP_ERROR);
     const activeOldId = typeof raw.activeResumeId === 'string' ? raw.activeResumeId : null;
-    const { idMap } = await importResumesBatch(raw.resumes as unknown[], activeOldId);
+    const { mappings, history } = unassigned;
+    const { idMap } = await importResumesBatch(raw.resumes, activeOldId);
+    if (mappings.length || history.length) await mergeUnassignedMappings(mappings, history);
 
     if (raw.formEntries !== undefined) {
       await mergeFormEntries(normalizeFormEntriesMap(raw.formEntries));

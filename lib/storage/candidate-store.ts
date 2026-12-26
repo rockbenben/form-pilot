@@ -23,7 +23,7 @@ import {
 export type { FieldCandidate } from '@/lib/capture/candidate';
 export { resolveCandidate } from '@/lib/capture/candidate';
 
-const KEY_FORM_ENTRIES = 'formpilot:formEntries';
+export const KEY_FORM_ENTRIES = 'formpilot:formEntries';
 const KEY_FIELD_DOMAIN_PREFS = 'formpilot:fieldDomainPrefs';
 const KEY_PROFILE_DOMAIN_PREFS = 'formpilot:profileDomainPrefs';
 

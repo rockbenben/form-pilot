@@ -2,6 +2,7 @@ import type { FieldCandidate } from '@/lib/capture/candidate';
 import { type Resume, type ResumePatch, createEmptyResume } from './types';
 import { mergeResumePatch } from './merge-resume-patch';
 import { isResumeBackup } from './resume-schema';
+import { clearMappings, exportMappingData, importedMappingWrites, parseMappingHistory, parseMappings } from './mapping-store';
 import { clearProfileDomainPrefsForResume } from './candidate-store';
 import {
   asFiniteNumber,
@@ -12,7 +13,7 @@ import {
   normalizeCandidate,
 } from './coerce';
 
-const KEY_RESUMES = 'formpilot:resumes';
+export const KEY_RESUMES = 'formpilot:resumes';
 export const KEY_ACTIVE_RESUME_ID = 'formpilot:activeResumeId';
 
 export const INVALID_BACKUP_ERROR = 'formpilot:invalid-backup';
@@ -249,6 +250,7 @@ export async function deleteResume(id: string): Promise<void> {
   const remaining = all.filter((r) => r.meta.id !== id);
   await writeAll(remaining);
   await clearProfileDomainPrefsForResume(id);
+  await clearMappings(id);
 
   if ((await getActiveResumeId()) !== id) return;
 
@@ -358,11 +360,27 @@ function pickMostRecent(resumes: Resume[]): Resume {
 
 // ─── Import / Export ─────────────────────────────────────────────────────────
 
+// Nest rules only in the portable representation. On disk they remain keyed
+// separately, so a later profile edit cannot overwrite a remembered correction.
+export type MappingBackup = Awaited<ReturnType<typeof exportMappingData>>;
+export type ProfileBackup = Resume & MappingBackup;
+
+export async function withFieldMappings(resume: Resume): Promise<ProfileBackup> {
+  return { ...resume, ...await exportMappingData(resume.meta.id) };
+}
+
+export function parseMappingBackup(raw: Record<string, unknown>) {
+  const mappings = parseMappings(raw.fieldMappings);
+  if (!mappings) return null;
+  const history = parseMappingHistory(raw.mappingHistory, mappings);
+  return history ? { mappings, history } : null;
+}
+
 /** Serialize a resume to a JSON string for export. */
 export async function exportResume(id: string): Promise<string> {
   const resume = await getResume(id);
   if (!resume) throw new Error(`Resume not found: ${id}`);
-  return JSON.stringify(resume, null, 2);
+  return JSON.stringify(await withFieldMappings(resume), null, 2);
 }
 
 function buildImportedResume(
@@ -419,25 +437,34 @@ export async function importResumesBatch(
   rawList: unknown[],
   activeOldId: string | null,
 ): Promise<{ idMap: Record<string, string>; imported: Resume[] }> {
-  if (!Array.isArray(rawList) || !rawList.every((item) => isResumeBackup(item))) {
-    throw new Error(INVALID_BACKUP_ERROR);
-  }
+  if (!Array.isArray(rawList)) throw new Error(INVALID_BACKUP_ERROR);
+  const profiles = rawList.map((item) => {
+    if (!isResumeBackup(item)) throw new Error(INVALID_BACKUP_ERROR);
+    const data = parseMappingBackup(item);
+    if (!data) throw new Error(INVALID_BACKUP_ERROR);
+    return { item, ...data };
+  });
   const resumes = await readAll();
   const existingIds = new Set(resumes.map((r) => r.meta.id));
-  const idMap: Record<string, string> = {};
+  const idMap: Record<string, string> = Object.create(null);
   const imported: Resume[] = [];
+  const mappingWrites: Record<string, unknown> = {};
 
-  for (const item of rawList) {
-    const { oldId, resume } = buildImportedResume(item as Record<string, unknown>, existingIds);
+  for (const { item, mappings, history } of profiles) {
+    const { oldId, resume } = buildImportedResume(item, existingIds);
     if (oldId) idMap[oldId] = resume.meta.id;
+    if (mappings.length || history.length) {
+      Object.assign(mappingWrites, importedMappingWrites(resume.meta.id, mappings, history));
+    }
     imported.push(resume);
   }
 
   if (imported.length > 0) {
-    resumes.push(...imported);
-    await writeAll(resumes);
-    const nextActive = (activeOldId && idMap[activeOldId]) || imported[0].meta.id;
-    await setActiveResumeId(nextActive);
+    await chrome.storage.local.set({
+      [KEY_RESUMES]: [...resumes, ...imported],
+      [KEY_ACTIVE_RESUME_ID]: (activeOldId && idMap[activeOldId]) || imported[0].meta.id,
+      ...mappingWrites,
+    });
   }
 
   return { idMap, imported };
@@ -461,16 +488,6 @@ export async function importResume(json: string): Promise<Resume> {
   } catch {
     throw new Error(INVALID_BACKUP_ERROR);
   }
-  if (!isResumeBackup(raw)) {
-    throw new Error(INVALID_BACKUP_ERROR);
-  }
-  const resumes = await readAll();
-  const existingIds = new Set(resumes.map((r) => r.meta.id));
-  const { resume } = buildImportedResume(raw, existingIds);
-  resumes.push(resume);
-  await chrome.storage.local.set({
-    [KEY_RESUMES]: resumes,
-    [KEY_ACTIVE_RESUME_ID]: resume.meta.id,
-  });
-  return resume;
+  const { imported } = await importResumesBatch([raw], null);
+  return imported[0];
 }

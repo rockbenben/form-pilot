@@ -9,11 +9,13 @@ import {
   createResume,
   exportResume,
   getActiveResumeId,
+  importResume,
   INVALID_BACKUP_ERROR,
   listResumes,
   setActiveResumeId,
   updateResume,
 } from '@/lib/storage/resume-store';
+import { applyMappingRepair, canUndoMappingRepair, combineMappings, loadMappings, updateMappings, type MatchingRule } from '@/lib/storage/mapping-store';
 import { getSettings, setSiteOverride, updateSettings } from '@/lib/storage/settings-store';
 import {
   addProfileCandidate,
@@ -25,6 +27,94 @@ import {
   setFormPin,
   setProfileDomainPref,
 } from '@/lib/storage/candidate-store';
+
+const rule: MatchingRule = {
+  site: 'https://jobs.example.com', field: 'label:ba0129fe', peers: ['meta:2222'],
+  label: 'Applicant', sourceId: 'basic.name', scope: 'similar',
+};
+
+describe('portable field matching rules', () => {
+  it('transfers merged contexts but keeps undo local to the original profile', async () => {
+    const profile = await createResume('Original');
+    const original = [rule, { ...rule, site: 'https://site.test' }];
+    const merged = [combineMappings(original)];
+    await updateMappings(profile.meta.id, original, []);
+    expect(await applyMappingRepair(profile.meta.id, original, merged)).toBe(true);
+    const full = await exportFullBackup();
+    const single = await exportResume(profile.meta.id);
+    const copy = await importResume(single);
+    await importBackupJson(full);
+    for (const id of [copy.meta.id, (await getActiveResumeId())!]) {
+      expect(await loadMappings(id)).toEqual(merged);
+      expect(await canUndoMappingRepair(id)).toBe(false);
+    }
+    expect(await canUndoMappingRepair(profile.meta.id)).toBe(true);
+  });
+
+  it('copies only the exported profile’s rules with contact candidate IDs into the new profile', async () => {
+    const first = await createResume('First');
+    const other = await createResume('Other');
+    const phone = await addProfileCandidate(first.meta.id, 'basic.phone', '13900001111', 'Work');
+    const contact = { ...rule, sourceId: 'basic.phone:' + phone, enabled: false };
+    await updateMappings(first.meta.id, [contact], []);
+    await updateMappings(other.meta.id, [rule], []);
+    const json = await exportResume(first.meta.id);
+    expect(JSON.parse(json).fieldMappings).toEqual([contact]);
+
+    const copy = await importResume(json);
+    expect(copy.meta.id).not.toBe(first.meta.id);
+    expect(copy.basic.phone[0].id).toBe(phone);
+    expect(copy).not.toHaveProperty('fieldMappings');
+    expect(await loadMappings(copy.meta.id)).toEqual([contact]);
+    await updateMappings(copy.meta.id, [], [contact]);
+    expect(await loadMappings(first.meta.id)).toEqual([contact]);
+    expect(await loadMappings(other.meta.id)).toEqual([rule]);
+    expect(await loadMappings(null)).toEqual([]);
+  });
+
+  it('reattaches full backup rules per profile and preserves existing unassigned conflicts', async () => {
+    const first = await createResume('First');
+    const second = await createResume('Second');
+    await setActiveResumeId(second.meta.id);
+    const alternate = { ...rule, sourceId: 'basic.location', enabled: false };
+    const unassigned = { ...rule, sourceId: 'form.ba0129fe' };
+    const additional = { ...unassigned, site: 'https://survey.example.com', enabled: true };
+    await updateMappings(first.meta.id, [rule], []);
+    await updateMappings(second.meta.id, [alternate], []);
+    await updateMappings(null, [unassigned, additional], []);
+    const json = await exportFullBackup();
+
+    await chrome.storage.local.clear();
+    const local = { ...unassigned, sourceId: 'form.833333' };
+    await updateMappings(null, [local], []);
+    await importBackupJson(json);
+    const [a, b] = await listResumes();
+    expect(await getActiveResumeId()).toBe(b.meta.id);
+    expect(await loadMappings(a.meta.id)).toEqual([rule]);
+    expect(await loadMappings(b.meta.id)).toEqual([alternate]);
+    expect(await loadMappings(first.meta.id)).toEqual([]);
+    expect(await loadMappings(second.meta.id)).toEqual([]);
+    expect(await loadMappings(null)).toEqual(expect.arrayContaining([local, additional]));
+    expect(await loadMappings(null)).toHaveLength(2);
+  });
+
+  it('rejects malformed rule lists before importing any profiles or switching the active one', async () => {
+    const existing = await createResume('Keep');
+    await setActiveResumeId(existing.meta.id);
+    await updateMappings(existing.meta.id, [rule], []);
+    const profile = { basic: { name: 'New' }, fieldMappings: [rule] };
+    const invalid = { ...profile, fieldMappings: [{ ...rule, scope: 'all' }] };
+    const full = { format: FULL_BACKUP_FORMAT, resumes: [profile] };
+    const badState = { ...profile, fieldMappings: [{ ...rule, enabled: 'false' }] };
+    for (const raw of [invalid, badState, { ...full, resumes: [profile, invalid] }, { ...full, fieldMappings: {} }]) {
+      expect(isFullBackup(raw)).toBe(false);
+      await expect(importBackupJson(JSON.stringify(raw))).rejects.toThrow(INVALID_BACKUP_ERROR);
+      expect(await listResumes()).toEqual([existing]);
+      expect(await getActiveResumeId()).toBe(existing.meta.id);
+      expect(await loadMappings(existing.meta.id)).toEqual([rule]);
+    }
+  });
+});
 
 describe('full backup export and auto-detect import', () => {
   it('round-trips resumes, active selection, settings, form entries, and domain prefs', async () => {

@@ -30,17 +30,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function preview(rows: PreviewRow[], error?: string) {
+async function preview(rows: PreviewRow[], error?: string, extra: Pick<React.ComponentProps<typeof FillPreview>, 'sources' | 'onForget'> = {}) {
   const onApply = vi.fn();
   const onCancel = vi.fn();
   const onRefresh = vi.fn();
   await act(async () => root.render(
     <I18nProvider>
-      <FillPreview rows={rows} host="events.test" busy={false} error={error}
+      <FillPreview rows={rows} host="events.test" busy={false} error={error} {...extra}
         onCancel={onCancel} onApply={onApply} onRefresh={onRefresh} />
     </I18nProvider>,
   ));
-  const [cancel, submit] = host.querySelectorAll('button');
+  const [cancel, submit] = host.querySelectorAll<HTMLButtonElement>('footer button');
   const [all, ...checks] = host.querySelectorAll<HTMLInputElement>('[type=checkbox]');
   return { cancel, submit, all, checks, onApply, onCancel, onRefresh };
 }
@@ -118,4 +118,96 @@ it('offers a rescan for stale previews instead of reapplying the old selection',
   act(() => submit.click());
   expect(onRefresh).toHaveBeenCalledOnce();
   expect(onApply).not.toHaveBeenCalled();
+});
+
+const sources = [
+  { id: 'basic.name', label: 'Full name', value: 'Alex', group: 'Personal' },
+  { id: 'custom.badge', label: 'Badge', value: 'AJ', group: 'Custom' },
+  { id: 'custom.food', label: 'Preference', value: 'Regular', group: 'Custom' },
+];
+
+function choose(select: HTMLSelectElement, value: string) {
+  act(() => {
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
+it('binds to a source in the selected scope while keeping typed edits separate', async () => {
+  const { onApply, submit, checks } = await preview([
+    { ...name, binding: 'basic.name', selected: false, canRemember: true },
+  ], undefined, { sources });
+  const source = host.querySelector('select')!;
+  expect(source.getAttribute('aria-label')).toBe(t('mapping.choose', { field: 'Name' }));
+  expect(source.querySelectorAll('optgroup')).toHaveLength(2);
+  choose(source, 'custom.badge');
+  const input = host.querySelector<HTMLInputElement>('[type=text]')!;
+  expect(input.value).toBe('AJ');
+  expect(checks[0].checked).toBe(true);
+  const scope = host.querySelectorAll('select')[1];
+  expect(scope.value).toBe('site');
+  choose(scope, 'similar');
+  edit(input, 'Just this time');
+  act(() => submit.click());
+  expect(onApply).toHaveBeenCalledWith([
+    { id: 4, value: 'Just this time', mapping: { sourceId: 'custom.badge', scope: 'similar' } },
+  ]);
+});
+
+it('only offers compatible sources for a choice and sends the native option token', async () => {
+  const { onApply, submit } = await preview([
+    { ...meal, canRemember: false, matchValues: { 'custom.food': 'r' } },
+  ], undefined, { sources });
+  const source = host.querySelector('select')!;
+  expect([...source.options].map(o => o.value)).toEqual(['', 'custom.food']);
+  choose(source, 'custom.food');
+  expect(host.querySelector<HTMLSelectElement>('select.fp-input')?.value).toBe('r');
+  act(() => submit.click());
+  expect(onApply).toHaveBeenCalledWith([{ id: 17, value: 'r', mapping: { sourceId: 'custom.food', scope: 'once' } }]);
+});
+
+it('restores the original suggestion and excludes unchecked mapping changes', async () => {
+  const { checks, onApply, submit } = await preview([
+    { ...name, canRemember: true },
+    { ...meal, matchValues: { 'custom.food': 'r' }, canRemember: true },
+  ], undefined, { sources });
+  const [first, second] = host.querySelectorAll<HTMLSelectElement>('li > div:first-child select');
+  choose(first, 'custom.badge');
+  choose(first, '');
+  expect(host.querySelector<HTMLInputElement>('[type=text]')?.value).toBe('Alex');
+  choose(second, 'custom.food');
+  act(() => checks[1].click());
+  act(() => submit.click());
+  expect(onApply).toHaveBeenCalledWith([{ id: 4, value: 'Alex' }]);
+});
+
+it('forgets a missing source without losing edits on another row', async () => {
+  const onForget = vi.fn().mockResolvedValue(name);
+  const { onApply, submit } = await preview([
+    { ...name, remembered: true, value: '', binding: 'custom.removed' },
+    { ...name, id: 5, label: 'Second name' },
+  ], undefined, { sources, onForget });
+  expect(host.textContent).toContain(t('mapping.missing'));
+  const [first, second] = host.querySelectorAll<HTMLInputElement>('[type=text]');
+  edit(second, 'Unrelated edit');
+  await act(async () => host.querySelector<HTMLButtonElement>('li button')!.click());
+  expect(onForget).toHaveBeenCalledWith(4);
+  expect(first.value).toBe('Alex');
+  act(() => submit.click());
+  expect(onApply).toHaveBeenCalledWith([{ id: 4, value: 'Alex' }, { id: 5, value: 'Unrelated edit' }]);
+});
+
+it('lets a selected automatic suggestion be remembered for this site without reselecting its source', async () => {
+  const { onApply, submit } = await preview([
+    { ...name, binding: 'basic.name', canRemember: true },
+    { ...name, id: 5, binding: 'basic.name', canRemember: false },
+  ], undefined, { sources });
+  const buttons = [...host.querySelectorAll('li button')].filter(b => b.textContent === t('mapping.site'));
+  expect(buttons).toHaveLength(1);
+  act(() => (buttons[0] as HTMLButtonElement).click());
+  act(() => submit.click());
+  expect(onApply).toHaveBeenCalledWith([
+    { id: 4, value: 'Alex', mapping: { sourceId: 'basic.name', scope: 'site' } },
+    { id: 5, value: 'Alex' },
+  ]);
 });

@@ -6,11 +6,20 @@ import { readElementValue } from '@/lib/capture/element-value';
 import { isSensitiveLabel, MAX_FIELD_SIZE } from '@/lib/capture/sensitive';
 
 export interface FillEdit {
+  mapping?: { sourceId: string; scope: 'once' | 'site' | 'similar' };
   id: number;
   value: string;
 }
 
-export interface PreviewRow extends FillEdit {
+export interface MatchInfo {
+  binding?: string;
+  remembered?: boolean;
+  shared?: boolean;
+  canRemember?: boolean;
+  matchValues?: Record<string, string>;
+}
+
+export interface PreviewRow extends FillEdit, MatchInfo {
   label: string;
   source: FillSource;
   current: string;
@@ -22,6 +31,7 @@ export interface PreviewRow extends FillEdit {
 
 export interface PlannedField {
   scan: ScannedItem;
+  match?: MatchInfo;
   protected?: boolean;
   value: string;
   options?: FillOptions;
@@ -48,9 +58,13 @@ function editable(el: Element, kind: InputType) {
   return kind === 'custom-select' || kind === 'date' || !el.matches('[readonly],[aria-readonly=true]');
 }
 
+export function checkboxValue(value: string) {
+  return /^(true|yes|是|1)$/i.test(value.trim()) ? 'true' : /^(false|no|否|0)$/i.test(value.trim()) ? 'false' : '';
+}
+
 export function previewRows(plan: PlannedField[]): PreviewRow[] {
   const rows: PreviewRow[] = [];
-  plan.forEach(({ scan, value, choices, options, protected: blocked }, id) => {
+  plan.forEach(({ scan, value, choices, options, match, protected: blocked }, id) => {
     const { element, inputType: kind, source, label } = scan;
     if (blocked || !editable(element, kind)) return;
     const uncertain = source === 'heuristic' && scan.confidence < 0.8 && Boolean(value);
@@ -66,10 +80,10 @@ export function previewRows(plan: PlannedField[]): PreviewRow[] {
       if (!items.length) return;
     } else if (kind === 'checkbox') {
       current = current === 'true' ? current : '';
-      suggestion = /^(true|yes|是|1)$/i.test(value) ? 'true' : /^(false|no|否|0)$/i.test(value) ? 'false' : '';
+      suggestion = checkboxValue(value);
     }
     rows.push({
-      id, label, source, kind, current, uncertain, options: items, value: suggestion,
+      ...match, id, label, source, kind, current, uncertain, options: items, value: suggestion,
       selected: Boolean(suggestion.trim()) && !current && !uncertain && kind !== 'checkbox',
     });
   });

@@ -94,6 +94,57 @@ Filled fields get color-coded so you can see at a glance what's trustworthy:
 
 🟢 filled from your profile &middot; 🟡 uncertain match, worth checking &middot; 🔴 not recognized, fill yourself &middot; 🟣 remembered from last time you were here &middot; 🩷 remembered from some other site &middot; 🩵 restored from a draft
 
+### Change a field match
+
+In **Preview and fill**, click the source name or **Choose match** beside a field. Pick a profile field, a custom field or a remembered answer. For example, match “Notification email” to “Work email”. You can edit the address for this submission. The next fill uses the latest value of “Work email”.
+
+- **Remember · This site** applies the correction to matching forms on the current site by default.
+- **Just this once** leaves existing rules unchanged.
+- **Remember · Similar forms across sites** allows reuse on another site when the label, control type and surrounding fields match. A single field alone cannot trigger cross-site reuse.
+
+When a suggestion is correct, select **Remember · This site** directly in the preview. For repeated labels, the extension can use distinct purpose markers such as `business_email` and `backup_email` to recognize fields after reordering. Future fills read the latest profile values.
+
+Only checked fields that were filled successfully create rules. Indistinguishable duplicate fields allow one-time changes only. **Forget match** immediately removes the rule and restores the previous suggestion, keeping edits on other rows. If a source disappears, the preview leaves that field blank.
+
+Open **Matches** to search by site, form field or source, or filter by scope. Choose **Edit** to change the source or scope for the next fill. Deleting a match keeps the underlying data. Older matches have only a field signature. FormPilot adds the field name when available after a successful fill on the original form.
+
+Select individual matches or **Select all results** to enable, disable or delete them together. Changing filters clears the selection. Disabled matches are skipped in both preview and direct fill. Other suggestions can still apply. Review the selected matches before confirming deletion.
+
+Filter by issue for a suggested fix. Select a warning on a row to compare related matches or replace a missing source.
+
+- **Possible duplicates** use the same source for the same field on similar forms. Check the sites and disable redundant matches.
+- **Possible conflicts** use different sources for overlapping forms. Align their sources, restrict a match to its own site, or disable one.
+- **Missing source** means a reference is unavailable or empty. When a replacement is suggested, select it and save to apply the change.
+
+Checks compare enabled matches across the profile even when a search hides some rows. Disabled matches are still checked for missing sources. JSON backups retain the enabled state. Older matches default to enabled.
+
+### Merge and repair matches
+
+Select matches to work on, or leave them unchecked to use the current results. Review the proposed changes and uncheck any you want to skip before applying them.
+
+- **Merge duplicates** groups matches that share a source. Each form keeps its original site, field signature and scope. Expand the merged entry to see its forms, or search by any original site or field name. Changing or forgetting a match in the fill preview affects only the matched form.
+- **Repair matches** prioritizes available sources. It proposes limiting cross-site matches to their original sites or disabling competing matches on the same site. If both matches in an isolated pair have valid sources and are selected, you can choose which to keep. Pick replacement sources for missing references in the preview.
+- **Undo last repair** restores the most recent merge or repair for this profile, even after reloading. After another edit, find earlier repairs in the history.
+
+### Review changes and restore a version
+
+Open **Matches → Change history** and select a version to compare form fields, sites, sources, scope and enabled status. Matches saved without a profile have a separate history.
+
+- Open **Notes and tags** to describe a version. Search notes or click a tag to filter. Each version supports a 1,000-character note and up to 10 tags of 24 characters each. Editing annotations does not create a rule change.
+- **Favorite** makes versions easy to find. Select **Keep forever** separately to protect important versions from automatic cleanup. Archived snapshots can still be viewed, compared and restored. Removing protection makes older versions eligible for cleanup.
+- Filter by operation, keyword and local date range, including both boundary dates. Entries with no timestamp appear only when both dates are blank. Separate search terms with spaces to match fields, sites or sources on either side of a change.
+- **Bulk actions** let you add or remove tags, favorites and permanent protection for selected versions in the filtered results. Expand the affected fields to check sites and sources.
+- **Clean up history** skips the current version and permanently protected versions. Favorites alone are eligible for deletion. Select versions, open **Preview cleanup**, adjust the selection and confirm **Delete selected versions**. Deletion is permanent. Current matches stay unchanged. Entries whose predecessor was deleted remain available as snapshots for comparison and restoration.
+- **Compare versions** lets you choose any two retained versions. Swap them to reverse the comparison. Leaving comparison mode preserves your filters.
+- **Choose matches to restore** compares the current matches with the target version. Check the edits, additions or removals you want, review the preview and select **Restore selected**. Related merges and splits stay together. Unchecked matches are preserved.
+- **Undo this change** reverses one operation and preserves later edits to unrelated matches. This option is disabled if the same matches changed again.
+- **Restore this version** replaces all matches in the selected profile. Profile data and saved answers stay unchanged. A missing source may still need repair.
+- Restores and undos preview the difference from the current matches. Confirming creates a new version that you can undo. If the matches change during review, reopen the preview.
+
+Local history retains up to 50 changes per profile plus a starting version and protected snapshots. Above 512 KiB, older records are pruned while keeping the latest change and its previous state. Existing matches become the starting point on upgrade. A valid undo record from the previous release remains available.
+
+Each profile keeps up to 250 form targets locally, including those in merged matches. If any version has a note, tag, favorite or permanent retention mark, both profile and full JSON backups include the entire retained history for that profile. Review old matches and notes before sharing. Unmarked profiles export only current matches. Deleting a profile removes its matches and history. A profile JSON export includes its matches. Importing creates a separate profile and leaves existing matches intact. Matches reference their sources. To transfer saved answers and matches created without a profile as well, choose **Export all data** in Settings. Local matches take priority if unassigned matches conflict. If unassigned history already exists locally, marked versions are merged as separate snapshots.
+
 ### Save, remember, restore
 
 FormPilot has a `💾` button in the floating toolbar with three modes:
@@ -149,7 +200,7 @@ in afterwards is safe, and the gate is re-run on the copy to prove it.
 
 ## What's under the hood
 
-**Four-phase fill cascade.** Each field tries layers in order until one fills it:
+**Matching order.** Saved corrections take priority. Without an applicable correction, FormPilot tries these sources in order.
 
 | Layer                      | What it knows                                                 | Scope                           |
 | -------------------------- | ------------------------------------------------------------- | ------------------------------- |
@@ -208,6 +259,7 @@ For the full architecture and storage layout, see [Architecture](#architecture) 
 │  formpilot:pageMemory         Per-URL remembered fills  │
 │  formpilot:formEntries        Cross-URL candidate lists │
 │  formpilot:fieldDomainPrefs   Per-sig domain overrides  │
+│  formpilot:fieldMappings:*    Profile field matches     │
 │  formpilot:profileDomainPrefs Per-resume profile prefs  │
 └─────────────────────────────────────────────────────────┘
 ```

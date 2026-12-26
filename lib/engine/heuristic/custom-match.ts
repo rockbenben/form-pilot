@@ -24,6 +24,11 @@ const equivalents = [
   ['名', 'first name', 'given name'],
 ];
 
+export function canonicalLabel(label: string): string {
+  const key = normalizeCustomKey(label).replace(/^(?:请(?:输入|填写|选择)|please (?:enter|select) )\s*/i, '');
+  return equivalents.find(group => group.includes(key))?.[0] ?? key;
+}
+
 export function matchCustomField(
   el: Element,
   custom: CustomField[],

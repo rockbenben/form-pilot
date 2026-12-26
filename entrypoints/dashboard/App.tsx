@@ -9,6 +9,7 @@ import {
   importResume,
   getActiveResumeId,
   KEY_ACTIVE_RESUME_ID,
+  KEY_RESUMES,
   listResumes,
   renameResume,
   ResumeNotFoundError,
@@ -24,15 +25,17 @@ import { importBackupFile, importErrorKey } from '@/lib/import/import-file';
 import SectionErrorBoundary from '@/components/popup/SectionErrorBoundary';
 import { I18nProvider, useI18n } from '@/lib/i18n';
 import { PROFILE_SECTIONS } from '@/lib/ui/resume-section';
+import MappingRules from './MappingRules';
 import ProfileEditor from './ProfileEditor';
 import SettingsSection from '@/components/popup/sections/Settings';
 import SavedPagesSection from '@/components/popup/sections/SavedPages';
 
-type TopTab = 'profile' | 'memory' | 'settings';
+type TopTab = 'profile' | 'memory' | 'rules' | 'settings';
 const REPO_URL = 'https://github.com/rockbenben/form-pilot';
 
 function resolveTabFromHash(rawHash: string): { tab: TopTab; anchor?: string; openImport?: boolean } {
   if (rawHash === 'import') return { tab: 'profile', openImport: true };
+  if (rawHash === 'rules') return { tab: 'rules' };
   if (rawHash === 'settings') return { tab: 'settings' };
   if (rawHash === 'savedPages' || rawHash === 'memory') return { tab: 'memory' };
   if (PROFILE_SECTIONS.has(rawHash)) return { tab: 'profile', anchor: rawHash };
@@ -197,7 +200,7 @@ function Dashboard() {
       ]);
 
       if (revision !== loadRevisionRef.current) return;
-      if (all.length === 0 && startedWithImport) {
+      if (all.length === 0 && (startedWithImport || window.location.hash === '#rules')) {
         setEmpty(true);
       } else if (all.length === 0) {
         const created = await createResume(t('resume.default'));
@@ -218,6 +221,16 @@ function Dashboard() {
       loadRevisionRef.current++;
     };
   }, [syncResumes]);
+
+  // Keep the source picker current when another tab edits this profile.
+  useEffect(() => {
+    if (tab !== 'rules') return;
+    const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'local' && KEY_RESUMES in changes && !(KEY_ACTIVE_RESUME_ID in changes)) void syncResumes();
+    };
+    chrome.storage.onChanged.addListener(changed);
+    return () => chrome.storage.onChanged.removeListener(changed);
+  }, [tab, syncResumes]);
 
   const saveBeforeSwitch = useCallback(async () => {
     try {
@@ -340,6 +353,7 @@ function Dashboard() {
   const TOP_TABS: Array<{ id: TopTab; label: string }> = [
     { id: 'profile', label: t('dashboard.tab.profile') },
     { id: 'memory', label: t('dashboard.tab.memory') },
+    { id: 'rules', label: t('rules.tab') },
     { id: 'settings', label: t('nav.settings') },
   ];
 
@@ -408,7 +422,7 @@ function Dashboard() {
         </header>
 
         <main className="flex-1 w-full">
-          <div className={`mx-auto px-4 sm:px-6 py-5 lg:py-6 ${tab === 'profile' ? 'max-w-3xl lg:max-w-5xl' : 'max-w-3xl'}`}>
+          <div className={`mx-auto px-4 sm:px-6 py-5 lg:py-6 ${tab === 'profile' || tab === 'rules' ? 'max-w-3xl lg:max-w-5xl' : 'max-w-3xl'}`}>
             {tab !== 'profile' && saveStatus === 'error' && <div className="mb-4">{saveIndicator}</div>}
             <SectionErrorBoundary
               key={`${tab === 'profile' ? activeId : tab}-${importNonce}`}
@@ -422,6 +436,8 @@ function Dashboard() {
                 <SettingsSection />
               ) : tab === 'memory' ? (
                 <SavedPagesSection />
+              ) : tab === 'rules' ? (
+                <MappingRules key={activeId} resume={activeResume} onExport={handleExport} />
               ) : !activeResume ? (
                 <div className="fp-card p-8 flex items-center justify-center text-ink2 text-sm">
                   {empty ? (

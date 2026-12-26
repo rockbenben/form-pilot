@@ -1,7 +1,10 @@
 import { locateField, summarizeFill } from '@/lib/ui/fill-review';
 import { findAdapter } from '@/lib/engine/adapters/registry';
+import { applyCorrections, labelLegacyMatches, mapFields, rememberCorrections, type MappedPage } from '@/lib/engine/field-mappings';
+import { mappingSources } from '@/lib/engine/mapping-sources';
+import { loadMappings, updateMappings } from '@/lib/storage/mapping-store';
 import { prepareFill } from '@/lib/engine/orchestrator';
-import { applyFillPlan, previewRows, validateEdits, type FillEdit, type PlannedField, type PreviewRow } from '@/lib/engine/fill-plan';
+import { applyFillPlan, previewRows, validateEdits, type FillEdit, type PreviewRow } from '@/lib/engine/fill-plan';
 import type { FillResult, FillStatus } from '@/lib/engine/adapters/types';
 import { STATUS_HEX } from '@/lib/ui/field-status';
 import type { Resume, Settings } from '@/lib/storage/types';
@@ -99,7 +102,7 @@ export default defineContentScript({
       return null;
     }
 
-    type Review = { token: string; url: string; plan: PlannedField[]; rows: PreviewRow[] };
+    type Review = { token: string; url: string; page: MappedPage; rows: PreviewRow[] };
     let review: Review | undefined;
     let reviewTimer: ReturnType<typeof setTimeout> | undefined;
     let requestedUntil = 0;
@@ -109,33 +112,63 @@ export default defineContentScript({
       review = undefined;
     }
 
-    async function planPage() {
+    async function planPage(preview: boolean) {
       const url = window.location.href;
       const currentDomain = normalizeDomain(window.location.hostname);
-      const { resume, memory, formEntries, domainPrefs, profileDomainPrefs } =
-        await loadFillContext(normalizeUrlForMemory(url), currentDomain);
+      const context = await loadFillContext(normalizeUrlForMemory(url), currentDomain);
+      const { resume, memory, formEntries, domainPrefs, profileDomainPrefs } = context;
+      const profileId = resume?.meta.id ?? null;
       const adapter = findAdapter(url);
-      const plan = await prepareFill(
-        document, resume ?? createEmptyResume('_', '_'), adapter, memory,
-        formEntries, domainPrefs, currentDomain, profileDomainPrefs, skipSensitive,
-      );
+      const [base, rules] = await Promise.all([
+        prepareFill(document, resume ?? createEmptyResume('_', '_'), adapter, memory,
+          formEntries, domainPrefs, currentDomain, profileDomainPrefs, skipSensitive),
+        loadMappings(profileId),
+      ]);
+      const sources = preview || rules.length ? mappingSources(context, await ensureLocale(), document) : [];
       if (url !== window.location.href) throw new Error('Page changed');
-      return { plan, url, adapter, currentDomain, resume, formEntries };
+      const page = mapFields(base, sources, rules, location.origin, profileId, preview);
+      return { page, base, url, adapter, currentDomain, resume, formEntries };
     }
 
-    async function handleFill(confirmed?: { review: Review; edits: FillEdit[] }): Promise<FillResult> {
+    async function forgetMapping(active: Review, id: number) {
+      const old = active.page.matched.get(id);
+      if (!old) throw new Error('Missing rule');
+      const { page, url, base } = await planPage(true);
+      const current = page.matched.get(id);
+      if (active !== review || active.url !== url || active.page.profileId !== page.profileId ||
+        active.page.plan[id].scan.element !== page.plan[id]?.scan.element ||
+        !current || JSON.stringify(old) !== JSON.stringify(current)) throw new Error('Stale rule');
+      const fallback = mapFields(base, page.sources, page.variants.filter(rule => rule !== current), location.origin, page.profileId);
+      const row = previewRows(fallback.plan).find(r => r.id === id);
+      if (!row) throw new Error('Missing target');
+      await updateMappings(page.profileId, [], [current]);
+      active.page.plan[id] = fallback.plan[id];
+      const prior = fallback.matched.get(id);
+      if (prior) active.page.matched.set(id, prior);
+      else active.page.matched.delete(id);
+      active.rows = active.rows.map(r => r.id === id ? row : r);
+      return row;
+    }
+
+    async function handleFill(confirmed?: { review: Review; edits: FillEdit[] }): Promise<FillResult & { mappings?: number | 'failed' }> {
       discardReview();
-      const { plan, url, adapter, currentDomain, resume, formEntries } = await planPage();
+      const { page, url, adapter, currentDomain, resume, formEntries } = await planPage(!!confirmed);
+      const { plan } = page;
       if (confirmed && (confirmed.review.url !== url ||
-        !validateEdits(confirmed.review.plan, confirmed.review.rows, plan, confirmed.edits))) {
+        !validateEdits(confirmed.review.page.plan, confirmed.review.rows, plan, confirmed.edits))) {
         throw new Error('Stale review');
       }
+      const changes = confirmed ? applyCorrections(confirmed.review.page, page, confirmed.edits) : [];
       for (const p of mountedPickers) { try { p.unmount(); } catch { /* ignore */ } }
       mountedPickers = [];
       programmaticFill = true;
       try {
         hasActive = !!resume;
         const result = await applyFillPlan(plan, adapter, confirmed?.edits);
+        const mappings = changes.length
+          ? await rememberCorrections(page.profileId, changes, result).catch(() => 'failed' as const)
+          : 0;
+        await labelLegacyMatches(page, result, changes).catch(() => {});
         applyFieldHighlights(result);
         const hits = result.formHits ?? [];
         if (hits.length > 0) {
@@ -225,7 +258,7 @@ export default defineContentScript({
           }
         }
 
-        return result;
+        return { ...result, mappings };
       } finally {
         setTimeout(() => { programmaticFill = false; }, 120);
       }
@@ -623,13 +656,24 @@ export default defineContentScript({
       if (message?.type === 'PREVIEW_FILL') {
         (async () => {
           discardReview();
-          const { plan, url } = await planPage();
-          const rows = previewRows(plan);
+          const { page, url } = await planPage(true);
+          const rows = previewRows(page.plan);
           const token = crypto.getRandomValues(new Uint32Array(4)).join('-');
-          review = { token, url, plan, rows };
+          review = { token, url, page, rows };
           reviewTimer = setTimeout(discardReview, 5 * 60_000);
-          sendResponse({ ok: true, data: { token, rows, host: location.host } });
+          const sources = page.sources.map(({ id, group, value, label }) => ({ id, group, value, label }));
+          sendResponse({ ok: true, data: { token, rows, sources, host: location.host } });
         })().catch(() => sendResponse({ ok: false }));
+        return true;
+      }
+      if (message?.type === 'FORGET_MAPPING') {
+        if (!review || message.token !== review.token || typeof message.index !== 'number') {
+          sendResponse({ ok: false });
+          return;
+        }
+        forgetMapping(review, message.index)
+          .then(row => sendResponse({ ok: true, row }))
+          .catch(() => sendResponse({ ok: false }));
         return true;
       }
       if (message?.type === 'CANCEL_FILL') {
@@ -652,7 +696,7 @@ export default defineContentScript({
           const result = await handleFill(confirmed);
           popupResult = result;
           toolbar?.setFillResult(result);
-          sendResponse({ ok: true, data: summarizeFill(result) });
+          sendResponse({ ok: true, data: summarizeFill(result), mappings: result.mappings });
         })().catch(() => sendResponse({ ok: false }));
         return true;
       }

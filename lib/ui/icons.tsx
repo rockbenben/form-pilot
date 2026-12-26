@@ -63,6 +63,12 @@ export const ChevronDownIcon = (p: IconProps) => (
 export const ArrowForwardIcon = (p: IconProps) => (
   <Icon {...p}><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z" /></Icon>
 );
+export const HistoryIcon = (p: IconProps) => (
+  <Icon {...p} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 11a9 9 0 1 1 2.7 7.4M3 5v6h6M12 7v5l3 2" />
+  </Icon>
+);
+
 export const UndoIcon = (p: IconProps) => (
   <Icon {...p}><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z" /></Icon>
 );

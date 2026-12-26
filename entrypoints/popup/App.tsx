@@ -20,6 +20,7 @@ import { listFormEntries } from '@/lib/storage/candidate-store';
 import { openDocumentReview } from '@/lib/import/document-transfer';
 import { fileKind, importBackupFile, importErrorKey } from '@/lib/import/import-file';
 import FillPreview from '@/components/popup/FillPreview';
+import type { MappingSource } from '@/lib/engine/mapping-sources';
 import type { PreviewRow, FillEdit } from '@/lib/engine/fill-plan';
 import DropImportZone from '@/components/popup/DropImportZone';
 import {
@@ -76,6 +77,7 @@ function Popup() {
   const [switching, setSwitching] = useState(false);
   const [preview, setPreview] = useState<{
     tabId: number; token: string; rows: PreviewRow[]; host: string; error?: string;
+    sources: Pick<MappingSource, 'id' | 'group' | 'label' | 'value'>[];
   } | null>(null);
   const [filling, setFilling] = useState(false);
   const [fillResult, setFillResult] = useState<FillSummary | null>(null);
@@ -257,6 +259,24 @@ function Popup() {
     }
   }
 
+  async function forgetMapping(id: number): Promise<PreviewRow | null> {
+    if (!preview || profileBusy) return null;
+    setFilling(true);
+    try {
+      const res = await chrome.tabs.sendMessage(preview.tabId, {
+        type: 'FORGET_MAPPING', token: preview.token, index: id,
+      });
+      if (!res?.ok || res.row?.id !== id) throw new Error('Missing field');
+      setPreview({ ...preview, rows: preview.rows.map(row => row.id === id ? res.row : row) });
+      return res.row;
+    } catch {
+      setPreview({ ...preview, error: t('mapping.forgetFailed') });
+      return null;
+    } finally {
+      setFilling(false);
+    }
+  }
+
   async function applyPreview(edits: FillEdit[]) {
     if (!preview || profileBusy || !edits.length) return;
     setFilling(true);
@@ -266,6 +286,8 @@ function Popup() {
       });
       if (!res?.ok || !res.data) throw new Error('Invalid preview');
       setFillResult(res.data);
+      if (res.mappings === 'failed') setSaveOutcome({ text: t('mapping.saveFailed'), kind: 'error' });
+      else if (res.mappings > 0) setSaveOutcome({ text: t('mapping.success', { n: res.mappings }), kind: 'ok' });
       setPreview(null);
     } catch {
       setPreview({ ...preview, error: t('preview.stale') });
@@ -422,6 +444,8 @@ function Popup() {
     <FillPreview
       key={preview.token}
       rows={preview.rows}
+      sources={preview.sources}
+      onForget={forgetMapping}
       host={preview.host}
       busy={profileBusy}
       error={preview.error}
@@ -501,6 +525,15 @@ function Popup() {
               <UploadIcon size={16} />
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => openDashboard('rules')}
+            aria-label={t('rules.title')}
+            title={t('rules.title')}
+            className="fp-focus size-7 rounded-full inline-flex items-center justify-center text-ink2 hover:bg-fill shrink-0"
+          >
+            <SlidersIcon size={16} />
+          </button>
           <button
             type="button"
             onClick={() => openDashboard('settings')}
